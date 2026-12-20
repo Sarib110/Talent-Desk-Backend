@@ -1,4 +1,4 @@
-# HR Recruitment Agent (CV recruitment) API
+# TalentDesk API
 FROM python:3.11-slim
 
 # LibreOffice converts Word CVs to PDF; the fonts render Arabic and Latin text in previews.
