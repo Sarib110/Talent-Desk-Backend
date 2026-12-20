@@ -1,0 +1,5 @@
+SOURCE_WORKBOOK = "workbook"
+SOURCE_FILES = "files"
+PROCESSING = "Processing"
+NO_CV = "No CV"
+FAILED = "Failed"
