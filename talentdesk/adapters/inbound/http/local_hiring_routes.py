@@ -33,7 +33,7 @@ _lookups_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 def _source_settings() -> KocSettings:
     settings = KocSettings.from_env()
     if not settings.source_enabled:
-        raise HTTPException(status_code=503, detail="Reading KOC data is switched off (CV_REC_KOC_SOURCE_ENABLED)")
+        raise HTTPException(status_code=503, detail="Reading KOC data is switched off (KOC_SOURCE_ENABLED)")
     if not settings.source_ready:
         raise HTTPException(status_code=503, detail="; ".join(settings.problems()) or "KOC data is not configured")
     return settings
@@ -43,7 +43,7 @@ def _writeback_settings() -> KocSettings:
     settings = KocSettings.from_env()
     if not settings.writeback_enabled:
         raise HTTPException(
-            status_code=503, detail="Sending decisions to Oracle is switched off (CV_REC_KOC_WRITEBACK_ENABLED)"
+            status_code=503, detail="Sending decisions to Oracle is switched off (KOC_WRITEBACK_ENABLED)"
         )
     if not settings.writeback_ready:
         raise HTTPException(

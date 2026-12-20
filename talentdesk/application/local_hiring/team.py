@@ -26,11 +26,11 @@ from talentdesk.domain.user import AuthenticatedUser
 
 
 def access_on() -> bool:
-    return os.getenv("CV_REC_TEAM_ACCESS", "").strip().lower() in ("1", "true", "yes", "on")
+    return os.getenv("TEAM_ACCESS", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def env_admins() -> Set[str]:
-    return {email_key(e) for e in os.getenv("CV_REC_TEAM_ADMINS", "").split(",") if email_key(e)}
+    return {email_key(e) for e in os.getenv("TEAM_ADMINS", "").split(",") if email_key(e)}
 
 
 def built_in_admins() -> Dict[str, str]:

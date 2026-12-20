@@ -18,8 +18,8 @@ SIGNED_UPLOAD_SECONDS = int(os.getenv("SIGNED_UPLOAD_SECONDS", "3600"))
 
 def get_default_bucket() -> str:
     if is_azure():
-        return os.getenv("AZURE_STORAGE_CONTAINER", "diyar-agents")
-    return os.getenv("GCP_BUCKET_NAME") or os.getenv("GCS_BUCKET") or "diyar-agents"
+        return os.getenv("AZURE_STORAGE_CONTAINER", "talentdesk")
+    return os.getenv("GCP_BUCKET_NAME") or os.getenv("GCS_BUCKET") or "talentdesk"
 
 
 def signed_put_url(
@@ -48,19 +48,19 @@ def upload_bytes(
     content_type: str = "application/pdf",
 ) -> str:
     if is_local_storage_forced():
-        target = Path(LOCAL_UPLOAD_DIR) / "cv_recruitment" / destination_path
+        target = Path(LOCAL_UPLOAD_DIR) / "talentdesk" / destination_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return str(target)
 
     bucket = get_default_bucket()
     try:
-        key = f"cv_recruitment/{destination_path}"
+        key = f"talentdesk/{destination_path}"
         uri = storage_provider().upload_bytes(bucket, key, data, content_type=content_type)
         return uri or storage_uri(bucket, key)
     except Exception as exc:
         logger.warning(f"Cloud upload failed, falling back to local: {exc}")
-        target = Path(LOCAL_UPLOAD_DIR) / "cv_recruitment" / destination_path
+        target = Path(LOCAL_UPLOAD_DIR) / "talentdesk" / destination_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return str(target)
@@ -86,7 +86,7 @@ def delete_uri(uri_or_path: Optional[str]) -> None:
     try:
         p = Path(uri_or_path)
         if p.is_file():
-            if p.resolve().is_relative_to((Path(LOCAL_UPLOAD_DIR) / "cv_recruitment").resolve()):
+            if p.resolve().is_relative_to((Path(LOCAL_UPLOAD_DIR) / "talentdesk").resolve()):
                 p.unlink()
             return
         bucket = get_default_bucket()
@@ -104,11 +104,11 @@ def delete_prefix(destination_prefix: str) -> None:
     if not is_local_storage_forced():
         bucket = get_default_bucket()
         try:
-            for blob in storage_provider().list_blobs(bucket, f"cv_recruitment/{prefix}"):
+            for blob in storage_provider().list_blobs(bucket, f"talentdesk/{prefix}"):
                 _delete_key(bucket, blob["name"])
         except Exception as exc:
             logger.warning(f"Could not delete cloud prefix {prefix}: {exc}")
-    local_dir = Path(LOCAL_UPLOAD_DIR) / "cv_recruitment" / prefix
+    local_dir = Path(LOCAL_UPLOAD_DIR) / "talentdesk" / prefix
     if local_dir.is_dir():
         shutil.rmtree(local_dir, ignore_errors=True)
 

@@ -115,7 +115,7 @@ def _public_message(message: dict, proposals: dict[str, dict]) -> dict:
     return out
 
 
-def build_agent_chat_router(
+def build_talk_router(
     adapter: AgentChatAdapter,
     scope: str,
     store: Optional[ChatStore] = None,

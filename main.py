@@ -30,7 +30,7 @@ def create_app() -> FastAPI:
     )
     app = FastAPI(
         title="TalentDesk API",
-        description="CV recruitment: CV extraction, local hiring, onboarding and the recruitment assistant",
+        description="TalentDesk: CV extraction, local hiring, onboarding and the recruitment assistant",
         version="1.0.0",
         lifespan=lifespan,
         docs_url="/docs" if show_docs else None,

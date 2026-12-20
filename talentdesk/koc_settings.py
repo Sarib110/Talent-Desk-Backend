@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Mapping, Optional
 
-PREFIX = "CV_REC_KOC_"
+PREFIX = "KOC_"
 
 UAT_APIGEE_BASE_URL = "https://api-dev.kockw.com/soa-ext/v1/default/koc.FAIRecruitmentServices.sb.srv0109/REST"
 """KOC's UAT gateway for SOA service SRV0109; the operation is appended (.../REST/UpdateStatus)."""

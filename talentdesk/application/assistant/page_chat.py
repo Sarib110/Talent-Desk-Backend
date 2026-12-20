@@ -754,7 +754,7 @@ def home_facts(
     )
 
 
-INTRO = """You are {assistant}, helping a user on a page of the CV recruitment agent (KOC's recruitment: General
+INTRO = """You are {assistant}, helping a user on a page of TalentDesk (KOC's recruitment: General
 Hiring, Local Hiring and Onboarding). THE PAGE below is what the page shows, in its own words, with a few
 details marked "not shown on the page". {page} There are no documents in this chat: answer from THE PAGE, the
 attachments and the conversation, and name the item each answer is about. Nothing can be changed from this chat:
@@ -855,8 +855,8 @@ def _found(item: Optional[T], what: str) -> T:
 
 
 class HomeChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_home"
-    record_label = "CV recruitment home page: the three agents' counts, required actions and items"
+    agent = "home"
+    record_label = "TalentDesk home page: the three agents' counts, required actions and items"
     page, title, lists = "home", "Home page", True
 
     def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
@@ -871,7 +871,7 @@ class HomeChatAdapter(PageChatAdapter):
 
 
 class BatchesChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_batches"
+    agent = "batches"
     record_label = "General Hiring: every batch of candidates"
     page, title, lists = "batches", "General Hiring", True
 
@@ -880,7 +880,7 @@ class BatchesChatAdapter(PageChatAdapter):
 
 
 class BatchChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_batch"
+    agent = "batch"
     record_label = "General Hiring batch: one batch, its positions and candidates"
     page, title = "batch", "General Hiring batch"
 
@@ -898,7 +898,7 @@ async def _cv_with_batch(cv_id: str) -> Tuple[Optional[Dict[str, Any]], Optional
 
 
 class CvReviewChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_cv"
+    agent = "cv"
     record_label = "CV review: the profile extracted from one CV"
     page, title = "cv", "CV review"
 
@@ -908,7 +908,7 @@ class CvReviewChatAdapter(PageChatAdapter):
 
 
 class JobsChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_jobs"
+    agent = "jobs"
     record_label = "Local Hiring: every advert and its job posts"
     page, title, lists = "jobs", "Local Hiring", True
 
@@ -920,7 +920,7 @@ ADVERT_KEY = re.compile(r"\d{1,18}|koc-none|local-[A-Za-z0-9_.!~*'()%-]{1,1000}"
 
 
 class AdvertChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_advert"
+    agent = "advert"
     record_label = "Local Hiring advert: one advert and its job posts"
     page, title = "advert", "Local Hiring advert"
 
@@ -936,7 +936,7 @@ class AdvertChatAdapter(PageChatAdapter):
 
 
 class JobChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_job"
+    agent = "job"
     record_label = "Local Hiring job post: one job and its applicants"
     page, title = "job", "Local Hiring job post"
 
@@ -950,7 +950,7 @@ class JobChatAdapter(PageChatAdapter):
 
 
 class OnboardingChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_onboarding"
+    agent = "onboarding"
     record_label = "Onboarding: every new hire"
     page, title, lists = "onboarding", "Onboarding", True
 
@@ -959,7 +959,7 @@ class OnboardingChatAdapter(PageChatAdapter):
 
 
 class CandidateChatAdapter(PageChatAdapter):
-    agent = "cv_recruitment_candidate"
+    agent = "candidate"
     record_label = "Onboarding new hire: one new hire's Oracle data and documents"
     page, title = "candidate", "Onboarding candidate"
 

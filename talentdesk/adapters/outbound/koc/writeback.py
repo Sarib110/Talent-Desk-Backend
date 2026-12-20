@@ -192,9 +192,9 @@ def read_reply(operation: str, http_status: int, text: str, keys: Sequence[Key])
 class ApigeeWriteback:
     def __init__(self, settings: KocSettings, *, client: Optional[httpx.AsyncClient] = None) -> None:
         if not settings.apigee_api_key:
-            raise ValueError("The Apigee key is not set (CV_REC_KOC_APIGEE_API_KEY)")
+            raise ValueError("The Apigee key is not set (KOC_APIGEE_API_KEY)")
         if not settings.apigee_base_url:
-            raise ValueError("The Apigee base URL is not set (CV_REC_KOC_APIGEE_BASE_URL)")
+            raise ValueError("The Apigee base URL is not set (KOC_APIGEE_BASE_URL)")
         self._settings = settings
         self._client = client
 

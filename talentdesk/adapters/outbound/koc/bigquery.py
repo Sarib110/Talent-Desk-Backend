@@ -157,7 +157,7 @@ class KocBigQuery:
         retry_delays: Sequence[float] = RETRY_DELAYS,
     ) -> None:
         if not settings.bq_project:
-            raise ValueError("No BigQuery project is configured (CV_REC_KOC_BQ_PROJECT or GOOGLE_CLOUD_PROJECT)")
+            raise ValueError("No BigQuery project is configured (KOC_BQ_PROJECT or GOOGLE_CLOUD_PROJECT)")
         self._settings = settings
         self._client = client
         self._token: TokenProvider = token or GoogleToken()

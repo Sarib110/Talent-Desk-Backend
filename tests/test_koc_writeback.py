@@ -317,5 +317,5 @@ def test_preview_shows_the_request_without_the_key():
 
 
 def test_the_client_needs_a_key():
-    with pytest.raises(ValueError, match="CV_REC_KOC_APIGEE_API_KEY"):
+    with pytest.raises(ValueError, match="KOC_APIGEE_API_KEY"):
         wb.ApigeeWriteback(KocSettings())

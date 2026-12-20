@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-os.environ.setdefault("JWT_SECRET_KEY", "cv-recruitment-screening-tests")
+os.environ.setdefault("JWT_SECRET_KEY", "talentdesk-tests")
 
 from talentdesk.adapters.inbound.http import local_hiring_routes as routes
 from talentdesk.adapters.inbound.http import routes as cv_router

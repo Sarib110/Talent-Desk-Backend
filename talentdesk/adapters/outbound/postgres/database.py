@@ -26,7 +26,7 @@ def get_database_url() -> str:
     return (
         os.getenv("DATABASE_URL")
         or os.getenv("LOCAL_DATABASE_URL")
-        or "postgresql://postgres:password@localhost:5432/diyar_agents"
+        or "postgresql://postgres:password@localhost:5432/talentdesk"
     )
 
 
@@ -291,11 +291,11 @@ async def init_db() -> None:
     from talentdesk.adapters.outbound.postgres import local_hiring_store
 
     async with get_db_cursor() as cur:
-        await cur.execute("SELECT pg_advisory_xact_lock(hashtext('cv_recruitment.schema'))")
+        await cur.execute("SELECT pg_advisory_xact_lock(hashtext('talentdesk.schema'))")
         await cur.execute("""
-            CREATE TABLE IF NOT EXISTS cv_rec_batches (
+            CREATE TABLE IF NOT EXISTS batches (
                 id TEXT PRIMARY KEY,
-                owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com',
+                owner_user_id TEXT NOT NULL DEFAULT 'talentdesk',
                 batch_code TEXT NOT NULL,
                 batch_name TEXT NOT NULL,
                 position TEXT NOT NULL,
@@ -312,9 +312,9 @@ async def init_db() -> None:
             );
         """)
         await cur.execute("""
-            CREATE TABLE IF NOT EXISTS cv_rec_cvs (
+            CREATE TABLE IF NOT EXISTS cvs (
                 id TEXT PRIMARY KEY,
-                batch_id TEXT NOT NULL REFERENCES cv_rec_batches(id) ON DELETE CASCADE,
+                batch_id TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
                 cv_name TEXT NOT NULL,
                 candidate TEXT NOT NULL,
                 status TEXT NOT NULL,
@@ -334,9 +334,9 @@ async def init_db() -> None:
             );
         """)
         await cur.execute("""
-            CREATE TABLE IF NOT EXISTS cv_rec_jobs (
+            CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY,
-                owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com',
+                owner_user_id TEXT NOT NULL DEFAULT 'talentdesk',
                 title_ar TEXT NOT NULL,
                 subtitle TEXT NOT NULL,
                 campaign_title TEXT NOT NULL,
@@ -355,9 +355,9 @@ async def init_db() -> None:
             );
         """)
         await cur.execute("""
-            CREATE TABLE IF NOT EXISTS cv_rec_applicants (
+            CREATE TABLE IF NOT EXISTS applicants (
                 id TEXT PRIMARY KEY,
-                job_id TEXT NOT NULL REFERENCES cv_rec_jobs(id) ON DELETE CASCADE,
+                job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
                 name TEXT NOT NULL,
                 civil_id TEXT NOT NULL,
                 specialization TEXT NOT NULL,
@@ -387,9 +387,9 @@ async def init_db() -> None:
             );
         """)
         await cur.execute("""
-            CREATE TABLE IF NOT EXISTS cv_rec_onboarding_candidates (
+            CREATE TABLE IF NOT EXISTS onboarding_candidates (
                 id TEXT PRIMARY KEY,
-                owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com',
+                owner_user_id TEXT NOT NULL DEFAULT 'talentdesk',
                 name_en TEXT NOT NULL,
                 name_ar TEXT NOT NULL,
                 position TEXT NOT NULL,
@@ -405,9 +405,9 @@ async def init_db() -> None:
             );
         """)
         await cur.execute("""
-            CREATE TABLE IF NOT EXISTS cv_rec_chat_messages (
+            CREATE TABLE IF NOT EXISTS copilot_messages (
                 id TEXT PRIMARY KEY,
-                owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com',
+                owner_user_id TEXT NOT NULL DEFAULT 'talentdesk',
                 session_id TEXT NOT NULL,
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
@@ -417,43 +417,41 @@ async def init_db() -> None:
             );
         """)
         await cur.execute(
-            "ALTER TABLE cv_rec_batches ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com';"
+            "ALTER TABLE batches ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'talentdesk';"
+        )
+        await cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'talentdesk';")
+        await cur.execute(
+            "ALTER TABLE onboarding_candidates ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'talentdesk';"
         )
         await cur.execute(
-            "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com';"
+            "ALTER TABLE copilot_messages ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'talentdesk';"
         )
         await cur.execute(
-            "ALTER TABLE cv_rec_onboarding_candidates ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com';"
+            "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS requirements_json JSONB NOT NULL DEFAULT '[]'::jsonb;"
         )
         await cur.execute(
-            "ALTER TABLE cv_rec_chat_messages ADD COLUMN IF NOT EXISTS owner_user_id TEXT NOT NULL DEFAULT 'sarah_admin@diyarme.com';"
+            "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS required_documents_json JSONB NOT NULL DEFAULT '[]'::jsonb;"
+        )
+        await cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS announcement_image_uri TEXT;")
+        await cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS announcement_mime_type TEXT;")
+        await cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS extracted_summary TEXT;")
+        await cur.execute(
+            "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bilingual_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb;"
+        )
+        await cur.execute("ALTER TABLE applicants ADD COLUMN IF NOT EXISTS ai_summary_text TEXT;")
+        await cur.execute(
+            "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS extracted_docs_data_json JSONB NOT NULL DEFAULT '{}'::jsonb;"
         )
         await cur.execute(
-            "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS requirements_json JSONB NOT NULL DEFAULT '[]'::jsonb;"
+            "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS extra_attachments_json JSONB NOT NULL DEFAULT '[]'::jsonb;"
         )
         await cur.execute(
-            "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS required_documents_json JSONB NOT NULL DEFAULT '[]'::jsonb;"
+            "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS finding_reviews_json JSONB NOT NULL DEFAULT '{}'::jsonb;"
         )
-        await cur.execute("ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS announcement_image_uri TEXT;")
-        await cur.execute("ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS announcement_mime_type TEXT;")
-        await cur.execute("ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS extracted_summary TEXT;")
+        await cur.execute("ALTER TABLE onboarding_candidates ADD COLUMN IF NOT EXISTS applicant_id TEXT;")
+        await cur.execute("ALTER TABLE onboarding_candidates ADD COLUMN IF NOT EXISTS job_id TEXT;")
         await cur.execute(
-            "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS bilingual_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb;"
-        )
-        await cur.execute("ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS ai_summary_text TEXT;")
-        await cur.execute(
-            "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS extracted_docs_data_json JSONB NOT NULL DEFAULT '{}'::jsonb;"
-        )
-        await cur.execute(
-            "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS extra_attachments_json JSONB NOT NULL DEFAULT '[]'::jsonb;"
-        )
-        await cur.execute(
-            "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS finding_reviews_json JSONB NOT NULL DEFAULT '{}'::jsonb;"
-        )
-        await cur.execute("ALTER TABLE cv_rec_onboarding_candidates ADD COLUMN IF NOT EXISTS applicant_id TEXT;")
-        await cur.execute("ALTER TABLE cv_rec_onboarding_candidates ADD COLUMN IF NOT EXISTS job_id TEXT;")
-        await cur.execute(
-            "ALTER TABLE cv_rec_onboarding_candidates ADD COLUMN IF NOT EXISTS dismissed BOOLEAN NOT NULL DEFAULT FALSE;"
+            "ALTER TABLE onboarding_candidates ADD COLUMN IF NOT EXISTS dismissed BOOLEAN NOT NULL DEFAULT FALSE;"
         )
         await local_hiring_store.ensure_schema(cur)
         from talentdesk.adapters.outbound.postgres import general_hiring_store
@@ -466,22 +464,16 @@ async def init_db() -> None:
 
         await chat_store.ensure_schema(cur)
 
+        await cur.execute("CREATE INDEX IF NOT EXISTS idx_batches_owner_sort ON batches (owner_user_id, sort_order);")
+        await cur.execute("CREATE INDEX IF NOT EXISTS idx_cvs_batch_sort ON cvs (batch_id, sort_order);")
+        await cur.execute("CREATE INDEX IF NOT EXISTS idx_jobs_owner_sort ON jobs (owner_user_id, sort_order);")
+        await cur.execute("CREATE INDEX IF NOT EXISTS idx_applicants_job_sort ON applicants (job_id, sort_order);")
+        await cur.execute("CREATE INDEX IF NOT EXISTS idx_applicants_job_id ON applicants (job_id, id);")
         await cur.execute(
-            "CREATE INDEX IF NOT EXISTS idx_cv_rec_batches_owner_sort ON cv_rec_batches (owner_user_id, sort_order);"
-        )
-        await cur.execute("CREATE INDEX IF NOT EXISTS idx_cv_rec_cvs_batch_sort ON cv_rec_cvs (batch_id, sort_order);")
-        await cur.execute(
-            "CREATE INDEX IF NOT EXISTS idx_cv_rec_jobs_owner_sort ON cv_rec_jobs (owner_user_id, sort_order);"
-        )
-        await cur.execute(
-            "CREATE INDEX IF NOT EXISTS idx_cv_rec_applicants_job_sort ON cv_rec_applicants (job_id, sort_order);"
-        )
-        await cur.execute("CREATE INDEX IF NOT EXISTS idx_cv_rec_applicants_job_id ON cv_rec_applicants (job_id, id);")
-        await cur.execute(
-            "CREATE INDEX IF NOT EXISTS idx_cv_rec_onboarding_owner_sort ON cv_rec_onboarding_candidates (owner_user_id, sort_order);"
+            "CREATE INDEX IF NOT EXISTS idx_onboarding_owner_sort ON onboarding_candidates (owner_user_id, sort_order);"
         )
         await cur.execute(
-            "CREATE INDEX IF NOT EXISTS idx_cv_rec_chat_owner_session_created ON cv_rec_chat_messages (owner_user_id, session_id, created_at);"
+            "CREATE INDEX IF NOT EXISTS idx_copilot_messages_owner_session_created ON copilot_messages (owner_user_id, session_id, created_at);"
         )
 
     filled = await local_hiring_store.backfill_review_stages()
@@ -491,12 +483,12 @@ async def init_db() -> None:
 
 
 async def seed_if_empty() -> None:
-    if os.getenv("CV_REC_SEED_DEMO", "").strip().lower() not in ("1", "true", "yes", "on"):
+    if os.getenv("SEED_DEMO", "").strip().lower() not in ("1", "true", "yes", "on"):
         return
     if not _SEED_PATH.is_file():
         return
     async with get_db_cursor() as cur:
-        await cur.execute("SELECT COUNT(*) AS cnt FROM cv_rec_batches")
+        await cur.execute("SELECT COUNT(*) AS cnt FROM batches")
         row = await cur.fetchone()
         if row and int(row["cnt"]) > 0:
             return
@@ -506,7 +498,7 @@ async def seed_if_empty() -> None:
         for idx, b in enumerate(payload.get("cvExtractionBatches", [])):
             await cur.execute(
                 """
-                INSERT INTO cv_rec_batches
+                INSERT INTO batches
                 (id, batch_code, batch_name, position, department, specialization, employment_type, location, created_at, created_by, status, success_rate, avg_confidence, sort_order)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (id) DO NOTHING
@@ -532,7 +524,7 @@ async def seed_if_empty() -> None:
                 sections = _default_cv_sections(cv)
                 await cur.execute(
                     """
-                    INSERT INTO cv_rec_cvs
+                    INSERT INTO cvs
                     (id, batch_id, cv_name, candidate, status, confidence, extracted_fields, total_fields, found_count, interviews_count, title, experience_years, skills, cv_used, sections_json, sort_order)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
                     ON CONFLICT (id) DO NOTHING
@@ -560,7 +552,7 @@ async def seed_if_empty() -> None:
         for j_idx, j in enumerate(payload.get("localHiringJobs", [])):
             await cur.execute(
                 """
-                INSERT INTO cv_rec_jobs
+                INSERT INTO jobs
                 (id, title_ar, subtitle, campaign_title, company_name, reference_code, application_period, requirement_tags, status, created_at, sort_order)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s)
                 ON CONFLICT (id) DO NOTHING
@@ -582,7 +574,7 @@ async def seed_if_empty() -> None:
             for a_idx, a in enumerate(j.get("applicants", [])):
                 await cur.execute(
                     """
-                    INSERT INTO cv_rec_applicants
+                    INSERT INTO applicants
                     (id, job_id, name, civil_id, specialization, institution, gpa, applied_at, oracle_sync_status, oracle_sync_time,
                      attachment_slots, attached_count, total_attachments, ai_match_percent, ai_match_status, status,
                      intact_count, review_count, missing_count, ai_summary_key, requirements_json, attachments_json, left_form_json, right_form_json, sort_order)
@@ -640,7 +632,7 @@ async def seed_if_empty() -> None:
             docs = _build_onboarding_docs(c)
             await cur.execute(
                 """
-                INSERT INTO cv_rec_onboarding_candidates
+                INSERT INTO onboarding_candidates
                 (id, name_en, name_ar, position, department, oracle_id, hired_at, start_date, pushed_at, status, oracle_fields_json, documents_json, sort_order)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)
                 ON CONFLICT (id) DO NOTHING
@@ -693,8 +685,8 @@ async def list_batches(owner_user_id: str = OWNER_ID) -> List[Dict[str, Any]]:
                    ROUND(100.0 * COUNT(c.id) FILTER (WHERE c.status NOT IN ('Failed', 'Processing', 'No CV'))
                          / NULLIF(COUNT(c.id) FILTER (WHERE c.status NOT IN ('Processing', 'No CV')), 0))::int AS live_success_rate,
                    ROUND(AVG(c.confidence) FILTER (WHERE c.status NOT IN ('Failed', 'Processing', 'No CV')))::int AS live_avg_confidence
-            FROM cv_rec_batches b
-            LEFT JOIN cv_rec_cvs c ON c.batch_id = b.id
+            FROM batches b
+            LEFT JOIN cvs c ON c.batch_id = b.id
             WHERE b.owner_user_id = %s
             GROUP BY b.id
             ORDER BY b.sort_order ASC, b.id ASC
@@ -734,9 +726,7 @@ async def list_batches(owner_user_id: str = OWNER_ID) -> List[Dict[str, Any]]:
 
 async def get_batch_detail(batch_id: str, owner_user_id: str = OWNER_ID) -> Optional[Dict[str, Any]]:
     async with get_db_cursor() as cur:
-        await cur.execute(
-            "SELECT * FROM cv_rec_batches WHERE id = %s AND owner_user_id = %s", (batch_id, owner_user_id)
-        )
+        await cur.execute("SELECT * FROM batches WHERE id = %s AND owner_user_id = %s", (batch_id, owner_user_id))
         b = await cur.fetchone()
         if not b:
             return None
@@ -750,14 +740,14 @@ async def get_batch_detail(batch_id: str, owner_user_id: str = OWNER_ID) -> Opti
             SELECT id, cv_name, candidate, status, confidence, extracted_fields, total_fields, interviews_count, title,
                    experience_years, skills, cv_used, position_id, row_number, row_json, filled_json, check_json,
                    source_files_json, error, pdf_uri
-            FROM cv_rec_cvs WHERE batch_id = %s ORDER BY sort_order ASC, id ASC
+            FROM cvs WHERE batch_id = %s ORDER BY sort_order ASC, id ASC
             """,
             (batch_id,),
         )
         cvs = await cur.fetchall()
         positions = await general_hiring_store.list_positions(batch_id, cur) if general else []
         await cur.execute(
-            "SELECT c.candidate, c.batch_id FROM cv_rec_cvs c JOIN cv_rec_batches b ON b.id = c.batch_id WHERE b.owner_user_id = %s",
+            "SELECT c.candidate, c.batch_id FROM cvs c JOIN batches b ON b.id = c.batch_id WHERE b.owner_user_id = %s",
             (owner_user_id,),
         )
         batches_of: Dict[str, set] = {}
@@ -898,7 +888,7 @@ async def create_batch(
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            INSERT INTO cv_rec_batches
+            INSERT INTO batches
             (id, owner_user_id, batch_code, batch_name, position, department, specialization, employment_type, location, created_at, created_by, status, sort_order)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             """,
@@ -940,12 +930,12 @@ async def add_cv_record(
         total_fields = sum(len(s.get("fields") or []) for s in sections or [])
     async with get_db_cursor() as cur:
         await cur.execute(
-            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cv_rec_cvs WHERE batch_id = %s", (batch_id,)
+            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cvs WHERE batch_id = %s", (batch_id,)
         )
         next_sort = (await cur.fetchone())["next_sort"]
         await cur.execute(
             """
-            INSERT INTO cv_rec_cvs
+            INSERT INTO cvs
             (id, batch_id, cv_name, candidate, status, confidence, extracted_fields, total_fields, title, skills, pdf_uri, layout_json, sections_json, sort_order)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s)
             """,
@@ -973,7 +963,7 @@ async def list_failed_cvs(batch_id: str, owner_user_id: str) -> List[Dict[str, A
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            SELECT c.id, c.cv_name, c.pdf_uri FROM cv_rec_cvs c JOIN cv_rec_batches b ON b.id = c.batch_id
+            SELECT c.id, c.cv_name, c.pdf_uri FROM cvs c JOIN batches b ON b.id = c.batch_id
             WHERE c.batch_id = %s AND b.owner_user_id = %s AND c.status = 'Failed'
             """,
             (batch_id, owner_user_id),
@@ -985,7 +975,7 @@ async def update_cv_extraction(batch_id: str, cv_id: str, result: Dict[str, Any]
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            UPDATE cv_rec_cvs SET candidate = %s, title = %s, skills = %s, confidence = %s, extracted_fields = %s,
+            UPDATE cvs SET candidate = %s, title = %s, skills = %s, confidence = %s, extracted_fields = %s,
                    total_fields = %s, status = %s, layout_json = %s::jsonb, sections_json = %s::jsonb, updated_at = NOW()
             WHERE id = %s AND batch_id = %s
             """,
@@ -1012,8 +1002,8 @@ async def get_cv_review(
         if cv_id:
             await cur.execute(
                 """
-                SELECT c.* FROM cv_rec_cvs c
-                JOIN cv_rec_batches b ON b.id = c.batch_id
+                SELECT c.* FROM cvs c
+                JOIN batches b ON b.id = c.batch_id
                 WHERE c.id = %s AND c.batch_id = %s AND b.owner_user_id = %s
                 """,
                 (cv_id, batch_id, owner_user_id),
@@ -1021,8 +1011,8 @@ async def get_cv_review(
         else:
             await cur.execute(
                 """
-                SELECT c.* FROM cv_rec_cvs c
-                JOIN cv_rec_batches b ON b.id = c.batch_id
+                SELECT c.* FROM cvs c
+                JOIN batches b ON b.id = c.batch_id
                 WHERE c.batch_id = %s AND b.owner_user_id = %s
                 ORDER BY (c.status = 'Needs Review') DESC, c.sort_order ASC LIMIT 1
                 """,
@@ -1063,7 +1053,7 @@ async def _general_review(cur: Any, c: Dict[str, Any]) -> Dict[str, Any]:
 
     position = None
     if c.get("position_id"):
-        await cur.execute("SELECT * FROM cv_rec_positions WHERE id = %s", (c["position_id"],))
+        await cur.execute("SELECT * FROM positions WHERE id = %s", (c["position_id"],))
         row = await cur.fetchone()
         position = general_hiring_store._position(row) if row else None
     facts = c.get("facts_json") or {}
@@ -1105,7 +1095,7 @@ async def _cv_history(cur: Any, owner_user_id: str, cv: Dict[str, Any]) -> Dict[
     await cur.execute(
         """
         SELECT c.id, c.candidate, c.status, c.sections_json, b.id AS batch_id, b.batch_name, b.created_at, b.sort_order
-        FROM cv_rec_cvs c JOIN cv_rec_batches b ON b.id = c.batch_id
+        FROM cvs c JOIN batches b ON b.id = c.batch_id
         WHERE b.owner_user_id = %s
         """,
         (owner_user_id,),
@@ -1119,7 +1109,7 @@ async def _cv_history(cur: Any, owner_user_id: str, cv: Dict[str, Any]) -> Dict[
         """
         SELECT a.id, a.name, a.status, a.ai_match_status, a.oracle_sync_status, a.applied_at, j.id AS job_id,
                j.campaign_title, j.subtitle, j.sort_order
-        FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id
+        FROM applicants a JOIN jobs j ON j.id = a.job_id
         WHERE j.owner_user_id = %s
         """,
         (owner_user_id,),
@@ -1162,7 +1152,7 @@ async def _cv_history(cur: Any, owner_user_id: str, cv: Dict[str, Any]) -> Dict[
 async def save_cv_sections(batch_id: str, cv_id: str, sections: List[Dict[str, Any]]) -> None:
     async with get_db_cursor() as cur:
         await cur.execute(
-            "UPDATE cv_rec_cvs SET sections_json = %s::jsonb WHERE id = %s AND batch_id = %s",
+            "UPDATE cvs SET sections_json = %s::jsonb WHERE id = %s AND batch_id = %s",
             (json.dumps(sections), cv_id, batch_id),
         )
 
@@ -1193,7 +1183,7 @@ async def update_cv_field(
         }
     async with get_db_cursor() as cur:
         await cur.execute(
-            "UPDATE cv_rec_cvs SET sections_json = %s::jsonb, filled_json = COALESCE(%s::jsonb, filled_json), "
+            "UPDATE cvs SET sections_json = %s::jsonb, filled_json = COALESCE(%s::jsonb, filled_json), "
             "updated_at = NOW() WHERE id = %s AND batch_id = %s",
             (
                 json.dumps(sections),
@@ -1210,18 +1200,18 @@ async def confirm_cv_profile(batch_id: str, cv_id: str, owner_user_id: str = OWN
         return None
     async with get_db_cursor() as cur:
         await cur.execute(
-            "UPDATE cv_rec_cvs SET status = 'Completed', extracted_fields = total_fields, updated_at = NOW() "
+            "UPDATE cvs SET status = 'Completed', extracted_fields = total_fields, updated_at = NOW() "
             "WHERE id = %s AND batch_id = %s",
             (cv_id, batch_id),
         )
         await cur.execute(
-            "SELECT COUNT(*) AS cnt FROM cv_rec_cvs WHERE batch_id = %s AND status = 'Needs Review'",
+            "SELECT COUNT(*) AS cnt FROM cvs WHERE batch_id = %s AND status = 'Needs Review'",
             (batch_id,),
         )
         rem = await cur.fetchone()
         if rem and int(rem["cnt"]) == 0:
             await cur.execute(
-                "UPDATE cv_rec_batches SET status = 'Completed' WHERE id = %s AND owner_user_id = %s",
+                "UPDATE batches SET status = 'Completed' WHERE id = %s AND owner_user_id = %s",
                 (batch_id, owner_user_id),
             )
     return await get_cv_review(batch_id, cv_id, owner_user_id)
@@ -1279,7 +1269,7 @@ _STATS_SQL = f"""
            COUNT(*) FILTER (WHERE a.review_stage = 'done') AS reviewed,
            COUNT(*) FILTER (WHERE a.attached_count > 0) AS with_documents,
            COUNT(*) FILTER (WHERE a.attached_count > 0 AND a.missing_count = 0) AS complete
-    FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id
+    FROM applicants a JOIN jobs j ON j.id = a.job_id
     WHERE j.owner_user_id = %s {{where}}
     GROUP BY a.job_id
 """
@@ -1380,7 +1370,7 @@ async def list_jobs(
         where = f"AND {clause}"
     async with get_db_cursor() as cur:
         await cur.execute(
-            f"SELECT {_BRIEF_JOB_COLUMNS} FROM cv_rec_jobs WHERE owner_user_id = %s ORDER BY sort_order ASC, id ASC",
+            f"SELECT {_BRIEF_JOB_COLUMNS} FROM jobs WHERE owner_user_id = %s ORDER BY sort_order ASC, id ASC",
             (owner_user_id,),
         )
         jobs = await cur.fetchall()
@@ -1398,7 +1388,7 @@ async def get_job_summary(
     viewer: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     async with get_db_cursor() as cur:
-        await cur.execute("SELECT * FROM cv_rec_jobs WHERE id = %s AND owner_user_id = %s", (job_id, owner_user_id))
+        await cur.execute("SELECT * FROM jobs WHERE id = %s AND owner_user_id = %s", (job_id, owner_user_id))
         job = await cur.fetchone()
         if not job:
             return None
@@ -1426,7 +1416,7 @@ async def get_job(
     pattern = like_pattern(q)
     keys = viewer_keys(viewer)
     async with get_db_cursor() as cur:
-        await cur.execute("SELECT * FROM cv_rec_jobs WHERE id = %s AND owner_user_id = %s", (job_id, owner_user_id))
+        await cur.execute("SELECT * FROM jobs WHERE id = %s AND owner_user_id = %s", (job_id, owner_user_id))
         job = await cur.fetchone()
         if not job:
             return None
@@ -1451,9 +1441,9 @@ async def get_job(
             params.append(pattern)
         counted: Optional[int] = None
         if pattern or (match and stage):
-            await cur.execute(f"SELECT COUNT(*) AS n FROM cv_rec_applicants a {where}", params)
+            await cur.execute(f"SELECT COUNT(*) AS n FROM applicants a {where}", params)
             counted = int((await cur.fetchone())["n"])
-        sql = f"SELECT a.* FROM cv_rec_applicants a {where} ORDER BY a.sort_order ASC, a.id ASC"
+        sql = f"SELECT a.* FROM applicants a {where} ORDER BY a.sort_order ASC, a.id ASC"
         if limit is not None:
             sql += " LIMIT %s OFFSET %s"
             params = [*params, max(0, int(limit)), max(0, int(offset))]
@@ -1530,15 +1520,15 @@ async def local_hiring_actions(
             args = (*(keys if "%s" in condition else ()), *seen_params)
             condition = condition + seen_sql
             await cur.execute(
-                f"SELECT COUNT(*) AS n FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id "
+                f"SELECT COUNT(*) AS n FROM applicants a JOIN jobs j ON j.id = a.job_id "
                 f"WHERE j.owner_user_id = %s AND {condition}",
                 (owner_user_id, *args),
             )
             total = int((await cur.fetchone() or {}).get("n") or 0)
             await cur.execute(
                 f"SELECT a.*, j.reference_code AS job_reference, j.subtitle AS job_title, j.title_ar AS job_title_ar "
-                f"FROM cv_rec_applicants a "
-                f"JOIN cv_rec_jobs j ON j.id = a.job_id WHERE j.owner_user_id = %s AND {condition} "
+                f"FROM applicants a "
+                f"JOIN jobs j ON j.id = a.job_id WHERE j.owner_user_id = %s AND {condition} "
                 f"ORDER BY j.sort_order ASC, a.sort_order ASC, a.id ASC LIMIT %s",
                 (owner_user_id, *args, limit),
             )
@@ -1546,7 +1536,7 @@ async def local_hiring_actions(
         await cur.execute(
             f"""
             SELECT COUNT(*) AS review
-            FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id
+            FROM applicants a JOIN jobs j ON j.id = a.job_id
             WHERE j.owner_user_id = %s AND {_PENDING_DOCUMENTS_SQL}{seen_sql}
             """,
             (owner_user_id, *seen_params),
@@ -1556,7 +1546,7 @@ async def local_hiring_actions(
             f"""
             SELECT a.id, a.job_id, a.name, a.missing_count, a.review_count, a.applied_at, a.koc_state_json,
                    j.reference_code, j.subtitle AS job_title, j.title_ar AS job_title_ar
-            FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id
+            FROM applicants a JOIN jobs j ON j.id = a.job_id
             WHERE j.owner_user_id = %s AND {_PENDING_DOCUMENTS_SQL}{seen_sql}
             ORDER BY j.sort_order ASC, a.sort_order ASC, a.id ASC
             LIMIT %s
@@ -1637,7 +1627,7 @@ async def export_applicant_rows(owner_user_id: str = OWNER_ID, visible: Optional
                        a.ai_match_status, a.ai_match_percent, a.source, a.oracle_sync_status, a.review_stage,
                        a.koc_state_json, a.koc_request_json,
                        j.reference_code, j.campaign_title, j.sort_order AS job_sort, a.sort_order AS app_sort
-                FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id
+                FROM applicants a JOIN jobs j ON j.id = a.job_id
                 WHERE j.owner_user_id = %s {where}
                 ORDER BY j.sort_order ASC, a.sort_order ASC, a.id ASC
                 LIMIT %s
@@ -1697,12 +1687,12 @@ async def create_job(data: Dict[str, Any], owner_user_id: str = OWNER_ID) -> Dic
     }
 
     async with get_db_cursor() as cur:
-        await cur.execute("SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cv_rec_jobs")
+        await cur.execute("SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM jobs")
         row = await cur.fetchone()
         next_sort = int(row["next_sort"]) if row else 0
         await cur.execute(
             """
-            INSERT INTO cv_rec_jobs
+            INSERT INTO jobs
             (id, owner_user_id, title_ar, subtitle, campaign_title, company_name, reference_code,
              application_period, requirement_tags, requirements_json, required_documents_json,
              announcement_image_uri, announcement_mime_type, extracted_summary, bilingual_meta_json, status, created_at, sort_order)
@@ -1788,8 +1778,8 @@ async def get_applicant(job_id: str, applicant_id: str, owner_user_id: str = OWN
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            SELECT a.* FROM cv_rec_applicants a
-            JOIN cv_rec_jobs j ON j.id = a.job_id
+            SELECT a.* FROM applicants a
+            JOIN jobs j ON j.id = a.job_id
             WHERE a.job_id = %s AND a.id = %s AND j.owner_user_id = %s
             """,
             (job_id, applicant_id, owner_user_id),
@@ -1814,8 +1804,8 @@ async def update_finding_review(
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            SELECT a.finding_reviews_json FROM cv_rec_applicants a
-            JOIN cv_rec_jobs j ON j.id = a.job_id
+            SELECT a.finding_reviews_json FROM applicants a
+            JOIN jobs j ON j.id = a.job_id
             WHERE a.job_id = %s AND a.id = %s AND j.owner_user_id = %s
             FOR UPDATE OF a
             """,
@@ -1827,7 +1817,7 @@ async def update_finding_review(
         reviews = dict(row.get("finding_reviews_json") or {})
         reviews[key] = change(empty_finding_review(reviews.get(key)))
         await cur.execute(
-            "UPDATE cv_rec_applicants SET finding_reviews_json = %s::jsonb WHERE job_id = %s AND id = %s RETURNING *",
+            "UPDATE applicants SET finding_reviews_json = %s::jsonb WHERE job_id = %s AND id = %s RETURNING *",
             (json.dumps(reviews), job_id, applicant_id),
         )
         return _format_applicant(await cur.fetchone())
@@ -1918,13 +1908,13 @@ async def create_applicant(
 
     async with get_db_cursor() as cur:
         await cur.execute(
-            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cv_rec_applicants WHERE job_id = %s", (job_id,)
+            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM applicants WHERE job_id = %s", (job_id,)
         )
         row = await cur.fetchone()
         next_sort = int(row["next_sort"]) if row else 0
         await cur.execute(
             """
-            INSERT INTO cv_rec_applicants
+            INSERT INTO applicants
             (id, job_id, name, civil_id, specialization, institution, gpa, applied_at,
              oracle_sync_status, oracle_sync_time, attachment_slots, attached_count, total_attachments,
              ai_match_percent, ai_match_status, status, intact_count, review_count, missing_count,
@@ -1996,13 +1986,13 @@ async def insert_full_applicant(
     now_str = datetime.now(timezone.utc).strftime("%b %d, %Y")
     async with get_db_cursor() as cur:
         await cur.execute(
-            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cv_rec_applicants WHERE job_id = %s", (job_id,)
+            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM applicants WHERE job_id = %s", (job_id,)
         )
         row = await cur.fetchone()
         next_sort = int(row["next_sort"]) if row else 0
         await cur.execute(
             """
-            INSERT INTO cv_rec_applicants
+            INSERT INTO applicants
             (id, job_id, name, civil_id, specialization, institution, gpa, applied_at,
              oracle_sync_status, oracle_sync_time, attachment_slots, attached_count, total_attachments,
              ai_match_percent, ai_match_status, status, intact_count, review_count, missing_count,
@@ -2075,7 +2065,7 @@ async def update_applicant_after_doc_scan(
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            UPDATE cv_rec_applicants a
+            UPDATE applicants a
             SET name = %s,
                 civil_id = %s,
                 specialization = %s,
@@ -2096,7 +2086,7 @@ async def update_applicant_after_doc_scan(
                 left_form_json = %s::jsonb,
                 right_form_json = %s::jsonb,
                 extracted_docs_data_json = %s::jsonb
-            FROM cv_rec_jobs j
+            FROM jobs j
             WHERE a.job_id = j.id AND a.job_id = %s AND a.id = %s AND j.owner_user_id = %s
             RETURNING a.*
             """,
@@ -2133,14 +2123,14 @@ async def update_applicant_after_doc_scan(
 async def delete_job(job_id: str, owner_user_id: str = OWNER_ID) -> Optional[Dict[str, Any]]:
     async with get_db_cursor() as cur:
         await cur.execute(
-            "DELETE FROM cv_rec_jobs WHERE id = %s AND owner_user_id = %s RETURNING announcement_image_uri",
+            "DELETE FROM jobs WHERE id = %s AND owner_user_id = %s RETURNING announcement_image_uri",
             (job_id, owner_user_id),
         )
         row = await cur.fetchone()
         if row is None:
             return None
         await cur.execute(
-            "DELETE FROM cv_rec_chat_messages WHERE owner_user_id = %s AND action_payload->>'job_id' = %s",
+            "DELETE FROM copilot_messages WHERE owner_user_id = %s AND action_payload->>'job_id' = %s",
             (owner_user_id, job_id),
         )
         return {"announcementImageUri": row["announcement_image_uri"]}
@@ -2150,8 +2140,8 @@ async def delete_applicant(job_id: str, applicant_id: str, owner_user_id: str = 
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            DELETE FROM cv_rec_applicants a
-            USING cv_rec_jobs j
+            DELETE FROM applicants a
+            USING jobs j
             WHERE a.job_id = j.id AND a.job_id = %s AND a.id = %s AND j.owner_user_id = %s
             RETURNING a.id
             """,
@@ -2161,7 +2151,7 @@ async def delete_applicant(job_id: str, applicant_id: str, owner_user_id: str = 
         if row is None:
             return False
         await cur.execute(
-            "DELETE FROM cv_rec_chat_messages WHERE owner_user_id = %s AND action_payload->>'job_id' = %s AND action_payload->>'applicant_id' = %s",
+            "DELETE FROM copilot_messages WHERE owner_user_id = %s AND action_payload->>'job_id' = %s AND action_payload->>'applicant_id' = %s",
             (owner_user_id, job_id, applicant_id),
         )
         return True
@@ -2170,13 +2160,13 @@ async def delete_applicant(job_id: str, applicant_id: str, owner_user_id: str = 
 async def delete_batch(batch_id: str, owner_user_id: str = OWNER_ID) -> bool:
     async with get_db_cursor() as cur:
         await cur.execute(
-            "DELETE FROM cv_rec_batches WHERE id = %s AND owner_user_id = %s RETURNING id",
+            "DELETE FROM batches WHERE id = %s AND owner_user_id = %s RETURNING id",
             (batch_id, owner_user_id),
         )
         if await cur.fetchone() is None:
             return False
         await cur.execute(
-            "DELETE FROM cv_rec_chat_messages WHERE owner_user_id = %s AND action_payload->>'batch_id' = %s",
+            "DELETE FROM copilot_messages WHERE owner_user_id = %s AND action_payload->>'batch_id' = %s",
             (owner_user_id, batch_id),
         )
         return True
@@ -2186,8 +2176,8 @@ async def delete_cv(batch_id: str, cv_id: str, owner_user_id: str = OWNER_ID) ->
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            DELETE FROM cv_rec_cvs c
-            USING cv_rec_batches b
+            DELETE FROM cvs c
+            USING batches b
             WHERE c.batch_id = b.id AND c.batch_id = %s AND c.id = %s AND b.owner_user_id = %s
             RETURNING c.pdf_uri
             """,
@@ -2198,11 +2188,11 @@ async def delete_cv(batch_id: str, cv_id: str, owner_user_id: str = OWNER_ID) ->
             return None
         pdf_uri = row["pdf_uri"]
         if pdf_uri:
-            await cur.execute("SELECT 1 FROM cv_rec_cvs WHERE pdf_uri = %s LIMIT 1", (pdf_uri,))
+            await cur.execute("SELECT 1 FROM cvs WHERE pdf_uri = %s LIMIT 1", (pdf_uri,))
             if await cur.fetchone():
                 pdf_uri = None
         await cur.execute(
-            "DELETE FROM cv_rec_chat_messages WHERE owner_user_id = %s AND action_payload->>'batch_id' = %s AND action_payload->>'cv_id' = %s",
+            "DELETE FROM copilot_messages WHERE owner_user_id = %s AND action_payload->>'batch_id' = %s AND action_payload->>'cv_id' = %s",
             (owner_user_id, batch_id, cv_id),
         )
         return {"pdfUri": pdf_uri}
@@ -2212,7 +2202,7 @@ async def delete_onboarding_candidate(candidate_id: str, owner_user_id: str = OW
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            UPDATE cv_rec_onboarding_candidates SET dismissed = TRUE
+            UPDATE onboarding_candidates SET dismissed = TRUE
             WHERE id = %s AND owner_user_id = %s AND applicant_id IS NOT NULL AND NOT dismissed RETURNING id
             """,
             (candidate_id, owner_user_id),
@@ -2220,14 +2210,14 @@ async def delete_onboarding_candidate(candidate_id: str, owner_user_id: str = OW
         found = await cur.fetchone() is not None
         if not found:
             await cur.execute(
-                "DELETE FROM cv_rec_onboarding_candidates WHERE id = %s AND owner_user_id = %s AND applicant_id IS NULL RETURNING id",
+                "DELETE FROM onboarding_candidates WHERE id = %s AND owner_user_id = %s AND applicant_id IS NULL RETURNING id",
                 (candidate_id, owner_user_id),
             )
             found = await cur.fetchone() is not None
         if not found:
             return False
         await cur.execute(
-            "DELETE FROM cv_rec_chat_messages WHERE owner_user_id = %s AND action_payload->>'candidate_id' = %s",
+            "DELETE FROM copilot_messages WHERE owner_user_id = %s AND action_payload->>'candidate_id' = %s",
             (owner_user_id, candidate_id),
         )
         return True
@@ -2237,12 +2227,12 @@ async def approve_applicant(job_id: str, applicant_id: str, owner_user_id: str =
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            UPDATE cv_rec_applicants a
+            UPDATE applicants a
             SET oracle_sync_status = 'Synced',
                 oracle_sync_time = %s,
                 ai_match_status = 'Matching',
                 status = 'matching'
-            FROM cv_rec_jobs j
+            FROM jobs j
             WHERE a.job_id = j.id AND a.id = %s AND a.job_id = %s AND j.owner_user_id = %s
               AND COALESCE(a.source, 'local') <> 'koc'
             RETURNING a.*
@@ -2281,7 +2271,7 @@ async def save_chat_message(
     async with get_db_cursor() as cur:
         await cur.execute(
             """
-            INSERT INTO cv_rec_chat_messages (id, owner_user_id, session_id, role, content, action_type, action_payload)
+            INSERT INTO copilot_messages (id, owner_user_id, session_id, role, content, action_type, action_payload)
             VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)
             """,
             (
@@ -2299,7 +2289,7 @@ async def save_chat_message(
 async def get_chat_history(session_id: str, limit: int = 30, owner_user_id: str = OWNER_ID) -> List[Dict[str, Any]]:
     async with get_db_cursor() as cur:
         await cur.execute(
-            "SELECT id, role, content, action_type, action_payload, created_at FROM cv_rec_chat_messages WHERE session_id = %s AND owner_user_id = %s ORDER BY created_at ASC LIMIT %s",
+            "SELECT id, role, content, action_type, action_payload, created_at FROM copilot_messages WHERE session_id = %s AND owner_user_id = %s ORDER BY created_at ASC LIMIT %s",
             (session_id, owner_user_id, limit),
         )
         rows = await cur.fetchall()
@@ -2317,7 +2307,7 @@ async def list_batches_with_cvs(owner_user_id: str = OWNER_ID) -> List[Dict[str,
             SELECT id, batch_id, cv_name, candidate, status, confidence, extracted_fields, total_fields,
                    found_count, interviews_count, title, experience_years, skills, cv_used, position_id,
                    check_json->>'overall' AS requirement
-            FROM cv_rec_cvs
+            FROM cvs
             WHERE batch_id = ANY(%s)
             ORDER BY sort_order ASC, id ASC
             """,
@@ -2360,22 +2350,22 @@ async def list_batches_with_cvs(owner_user_id: str = OWNER_ID) -> List[Dict[str,
 
 _STAMP_SQL = """
 SELECT
-    (SELECT count(*) FROM cv_rec_batches WHERE owner_user_id = %(owner)s) AS batches,
-    (SELECT count(*) FROM cv_rec_cvs c JOIN cv_rec_batches b ON b.id = c.batch_id WHERE b.owner_user_id = %(owner)s) AS cvs,
-    (SELECT count(*) FROM cv_rec_jobs WHERE owner_user_id = %(owner)s) AS jobs,
-    (SELECT count(*) FROM cv_rec_applicants a JOIN cv_rec_jobs j ON j.id = a.job_id
+    (SELECT count(*) FROM batches WHERE owner_user_id = %(owner)s) AS batches,
+    (SELECT count(*) FROM cvs c JOIN batches b ON b.id = c.batch_id WHERE b.owner_user_id = %(owner)s) AS cvs,
+    (SELECT count(*) FROM jobs WHERE owner_user_id = %(owner)s) AS jobs,
+    (SELECT count(*) FROM applicants a JOIN jobs j ON j.id = a.job_id
       WHERE j.owner_user_id = %(owner)s) AS applicants,
-    (SELECT count(*) FROM cv_rec_onboarding_candidates WHERE owner_user_id = %(owner)s) AS onboarding,
-    (SELECT max(seq) FROM cv_rec_oracle_requests) AS requests,
-    (SELECT max(coalesce(answered_at, created_at)) FROM cv_rec_oracle_requests) AS answered,
-    (SELECT max(coalesce(finished_at, heartbeat_at, started_at)) FROM cv_rec_koc_syncs
+    (SELECT count(*) FROM onboarding_candidates WHERE owner_user_id = %(owner)s) AS onboarding,
+    (SELECT max(seq) FROM oracle_requests) AS requests,
+    (SELECT max(coalesce(answered_at, created_at)) FROM oracle_requests) AS answered,
+    (SELECT max(coalesce(finished_at, heartbeat_at, started_at)) FROM koc_syncs
       WHERE owner_user_id = %(owner)s) AS synced,
-    (SELECT max(c.updated_at) FROM cv_rec_cvs c JOIN cv_rec_batches b ON b.id = c.batch_id
+    (SELECT max(c.updated_at) FROM cvs c JOIN batches b ON b.id = c.batch_id
       WHERE b.owner_user_id = %(owner)s) AS cv_changed,
-    (SELECT max(updated_at) FROM cv_rec_batches WHERE owner_user_id = %(owner)s) AS batch_changed,
-    (SELECT count(*) || ':' || coalesce(max(assigned_at)::text, '') FROM cv_rec_team_assignments)
-      || '/' || (SELECT count(*) || ':' || coalesce(max(vacated_at)::text, '') FROM cv_rec_team_vacant) AS team,
-    (SELECT count(*) || ':' || count(*) FILTER (WHERE is_admin) FROM cv_rec_team_members) AS team_members
+    (SELECT max(updated_at) FROM batches WHERE owner_user_id = %(owner)s) AS batch_changed,
+    (SELECT count(*) || ':' || coalesce(max(assigned_at)::text, '') FROM team_assignments)
+      || '/' || (SELECT count(*) || ':' || coalesce(max(vacated_at)::text, '') FROM team_vacant) AS team,
+    (SELECT count(*) || ':' || count(*) FILTER (WHERE is_admin) FROM team_members) AS team_members
 """
 
 
@@ -2423,6 +2413,6 @@ async def get_dashboard_summary(
 
 async def batch_id_of_cv(cv_id: str) -> Optional[str]:
     async with get_db_cursor() as cur:
-        await cur.execute("SELECT batch_id FROM cv_rec_cvs WHERE id = %s", (cv_id,))
+        await cur.execute("SELECT batch_id FROM cvs WHERE id = %s", (cv_id,))
         row = await cur.fetchone()
     return row["batch_id"] if row else None

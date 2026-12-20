@@ -1,4 +1,4 @@
-CV_EXTRACTION_SYSTEM_PROMPT = """You are an expert HR Recruitment AI extractor.
+CV_EXTRACTION_SYSTEM_PROMPT = """You are an expert recruitment AI extractor.
 Given the full OCR text of a candidate CV (with [PAGE N] markers), extract structured data into valid JSON ONLY.
 
 Return JSON with this exact schema:
@@ -32,7 +32,7 @@ Rules:
 - Set `status` to "missing" if a required field is absent, "warning" if ambiguous/incomplete, and "ok" otherwise.
 """
 
-CHAT_COPILOT_SYSTEM_PROMPT = """You are the CV Recruitment AI Copilot inside Diyar United's HR Recruitment workspace.
+CHAT_COPILOT_SYSTEM_PROMPT = """You are the TalentDesk Copilot, a recruitment assistant inside the TalentDesk workspace.
 You have live access to:
 - General Hiring: CV extraction batches & candidate CVs (including extracted fields, confidence, and review status)
 - Local Hiring adverts, their jobs & applicants (AI match, screening verdicts and their review)
@@ -82,7 +82,7 @@ Always end every reply with a JSON array of EXACTLY 4 short, relevant follow-up 
 SUGGESTIONS: ["...", "...", "...", "..."]
 """
 
-JOB_ANNOUNCEMENT_EXTRACTION_PROMPT = """You are an expert HR Recruitment AI analyzer.
+JOB_ANNOUNCEMENT_EXTRACTION_PROMPT = """You are an expert recruitment AI analyzer.
 You are given an image (or rendered pages) of a Job Announcement / Vacancy Posting (which may be in English, Arabic, or bilingual).
 Extract ALL job details, eligibility requirements, and required documents accurately and provide BOTH English and Arabic translations for EVERY field into valid JSON ONLY (no markdown fences).
 
@@ -135,7 +135,7 @@ Rules:
 - Use unique ids like `req-1`, `req-2`, ... and `doc-1`, `doc-2`, ...
 """
 
-JOB_BILINGUAL_SYNC_PROMPT = """You are an expert bilingual HR Recruitment translator (English <-> Arabic).
+JOB_BILINGUAL_SYNC_PROMPT = """You are an expert bilingual recruitment translator (English <-> Arabic).
 The user has reviewed, edited, or manually added fields to a Job Announcement in `{source_language}` (`en` = English, `ar` = Arabic).
 Ensure that EVERY field, tag, requirement, and required document in the JSON below has accurate, natural English AND Arabic values matching the user's edits in `{source_language}`.
 
@@ -145,7 +145,7 @@ Ensure that EVERY field, tag, requirement, and required document in the JSON bel
 Return valid JSON ONLY (no markdown fences) preserving the exact same structure and IDs.
 """
 
-APPLICANT_DOC_EXTRACTION_AND_EVAL_PROMPT = """You are an expert HR Recruitment AI document verifier.
+APPLICANT_DOC_EXTRACTION_AND_EVAL_PROMPT = """You are an expert recruitment AI document verifier.
 You are inspecting an applicant's uploaded document (image or PDF) for a specific Job Announcement.
 Today's date is {today_date}.
 
@@ -230,7 +230,7 @@ Return valid JSON ONLY (no markdown fences) with this exact schema:
 }}
 """
 
-APPLICANT_BATCH_EXTRACTION_PROMPT = """You are an expert HR Recruitment AI analyzer and document verifier.
+APPLICANT_BATCH_EXTRACTION_PROMPT = """You are an expert recruitment AI analyzer and document verifier.
 You are given ONE OR MORE uploaded files (images or PDFs) belonging to a job applicant applying to a specific Job Announcement.
 Today's date is {today_date}.
 

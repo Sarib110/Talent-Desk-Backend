@@ -16,17 +16,17 @@ def test_everything_is_off_by_default():
 def test_reads_its_own_variables():
     s = KocSettings.from_env(
         {
-            "CV_REC_KOC_SOURCE_ENABLED": "true",
-            "CV_REC_KOC_BQ_PROJECT": "own-project",
+            "KOC_SOURCE_ENABLED": "true",
+            "KOC_BQ_PROJECT": "own-project",
             "GOOGLE_CLOUD_PROJECT": "app-project",
-            "CV_REC_KOC_WRITEBACK_ENABLED": "1",
-            "CV_REC_KOC_APIGEE_API_KEY": " secret-key ",
-            "CV_REC_KOC_APIGEE_TIMEOUT_SECONDS": "30",
-            "CV_REC_KOC_MAX_BATCH_RECORDS": "20",
-            "CV_REC_KOC_SCREENER_ID": "screener@kockw.com",
-            "CV_REC_KOC_SYNC_ADVERT_ID": "3754644",
-            "CV_REC_KOC_SYNC_VACANCY_ID": "64664",
-            "CV_REC_KOC_SYNC_APPLICANT_STATUS": "Active Application",
+            "KOC_WRITEBACK_ENABLED": "1",
+            "KOC_APIGEE_API_KEY": " secret-key ",
+            "KOC_APIGEE_TIMEOUT_SECONDS": "30",
+            "KOC_MAX_BATCH_RECORDS": "20",
+            "KOC_SCREENER_ID": "screener@kockw.com",
+            "KOC_SYNC_ADVERT_ID": "3754644",
+            "KOC_SYNC_VACANCY_ID": "64664",
+            "KOC_SYNC_APPLICANT_STATUS": "Active Application",
         }
     )
     assert s.source_ready and s.writeback_ready
@@ -41,15 +41,6 @@ def test_reads_its_own_variables():
 
 def test_project_falls_back_to_the_apps_own_project():
     assert KocSettings.from_env({"GOOGLE_CLOUD_PROJECT": "app-project"}).bq_project == "app-project"
-
-
-def test_the_old_modules_koc_variables_switch_nothing_on():
-    s = KocSettings.from_env(
-        {"KOC_WRITEBACK_ENABLED": "true", "KOC_WRITEBACK_API_KEY": "x", "KOC_ORACLE_DATASET": "Other"}
-    )
-    assert not s.writeback_enabled
-    assert s.apigee_api_key is None
-    assert s.bq_dataset == "HRSilver"
 
 
 def test_the_key_never_shows_in_repr():
@@ -90,5 +81,5 @@ def test_bad_values_are_refused(kwargs):
 
 
 def test_a_bad_number_names_the_variable():
-    with pytest.raises(ValueError, match="CV_REC_KOC_SYNC_ADVERT_ID"):
-        KocSettings.from_env({"CV_REC_KOC_SYNC_ADVERT_ID": "abc"})
+    with pytest.raises(ValueError, match="KOC_SYNC_ADVERT_ID"):
+        KocSettings.from_env({"KOC_SYNC_ADVERT_ID": "abc"})

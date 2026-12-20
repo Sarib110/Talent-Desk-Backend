@@ -51,7 +51,7 @@ def convert_office_to_pdf(data: bytes, ext: str) -> bytes:
         logger.warning("LibreOffice not available; skipping %s-to-pdf conversion.", ext)
         return b""
 
-    with tempfile.TemporaryDirectory(prefix="cvrec_docx_") as td:
+    with tempfile.TemporaryDirectory(prefix="talentdesk_docx_") as td:
         work = Path(td)
         profile = work / "lo_profile"
         profile.mkdir(parents=True, exist_ok=True)

@@ -16,25 +16,25 @@ from talentdesk.domain.local_hiring.sync import SYNC_FAILED, SYNC_RUNNING
 A claim left by a stopped app ends on its own after this."""
 
 SCHEMA_STATEMENTS: Tuple[str, ...] = (
-    "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'local'",
-    "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS koc_advert_id BIGINT",
-    "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS koc_vacancy_id BIGINT",
-    "ALTER TABLE cv_rec_jobs ADD COLUMN IF NOT EXISTS koc_synced_at TIMESTAMPTZ",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'local'",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_assignment_id BIGINT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_person_id BIGINT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_vacancy_id BIGINT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_state_json JSONB NOT NULL DEFAULT '{}'::jsonb",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_synced_at TIMESTAMPTZ",
-    "CREATE UNIQUE INDEX IF NOT EXISTS uq_cv_rec_jobs_owner_koc_vacancy "
-    "ON cv_rec_jobs (owner_user_id, koc_vacancy_id) WHERE koc_vacancy_id IS NOT NULL",
-    "CREATE UNIQUE INDEX IF NOT EXISTS uq_cv_rec_applicants_job_koc_assignment "
-    "ON cv_rec_applicants (job_id, koc_assignment_id) WHERE koc_assignment_id IS NOT NULL",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_request_json JSONB NOT NULL DEFAULT '{}'::jsonb",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_request_lock_until TIMESTAMPTZ",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS user_edited_at TIMESTAMPTZ",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'local'",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS koc_advert_id BIGINT",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS koc_vacancy_id BIGINT",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS koc_synced_at TIMESTAMPTZ",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'local'",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_assignment_id BIGINT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_person_id BIGINT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_vacancy_id BIGINT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_state_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_synced_at TIMESTAMPTZ",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_jobs_owner_koc_vacancy "
+    "ON jobs (owner_user_id, koc_vacancy_id) WHERE koc_vacancy_id IS NOT NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_applicants_job_koc_assignment "
+    "ON applicants (job_id, koc_assignment_id) WHERE koc_assignment_id IS NOT NULL",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_request_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_request_lock_until TIMESTAMPTZ",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS user_edited_at TIMESTAMPTZ",
     """
-    CREATE TABLE IF NOT EXISTS cv_rec_oracle_requests (
+    CREATE TABLE IF NOT EXISTS oracle_requests (
         id TEXT PRIMARY KEY,
         seq BIGSERIAL,
         action_id TEXT NOT NULL,
@@ -62,9 +62,9 @@ SCHEMA_STATEMENTS: Tuple[str, ...] = (
         answered_at TIMESTAMPTZ
     )
     """,
-    "CREATE INDEX IF NOT EXISTS ix_cv_rec_oracle_requests_applicant ON cv_rec_oracle_requests (applicant_id, seq DESC)",
+    "CREATE INDEX IF NOT EXISTS ix_oracle_requests_applicant ON oracle_requests (applicant_id, seq DESC)",
     """
-    CREATE TABLE IF NOT EXISTS cv_rec_koc_syncs (
+    CREATE TABLE IF NOT EXISTS koc_syncs (
         id TEXT PRIMARY KEY,
         owner_user_id TEXT NOT NULL,
         state TEXT NOT NULL,
@@ -76,27 +76,26 @@ SCHEMA_STATEMENTS: Tuple[str, ...] = (
         finished_at TIMESTAMPTZ
     )
     """,
-    "CREATE UNIQUE INDEX IF NOT EXISTS uq_cv_rec_koc_syncs_running ON cv_rec_koc_syncs (owner_user_id) "
-    "WHERE state = 'running'",
-    "CREATE INDEX IF NOT EXISTS ix_cv_rec_koc_syncs_owner ON cv_rec_koc_syncs (owner_user_id, started_at DESC)",
-    "ALTER TABLE cv_rec_koc_syncs ADD COLUMN IF NOT EXISTS heartbeat_at TIMESTAMPTZ",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_payload_hash TEXT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_source_hash TEXT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS koc_mapping_version INTEGER",
-    "CREATE INDEX IF NOT EXISTS ix_cv_rec_applicants_job_sort ON cv_rec_applicants (job_id, sort_order, id)",
-    "CREATE INDEX IF NOT EXISTS ix_cv_rec_applicants_job_stats_src "
-    "ON cv_rec_applicants (job_id, ai_match_status, oracle_sync_status, source, koc_synced_at)",
-    "DROP INDEX IF EXISTS ix_cv_rec_applicants_job_stats",
-    "UPDATE cv_rec_applicants SET ai_match_status = 'Not evaluated', status = 'not_evaluated', "
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_koc_syncs_running ON koc_syncs (owner_user_id) WHERE state = 'running'",
+    "CREATE INDEX IF NOT EXISTS ix_koc_syncs_owner ON koc_syncs (owner_user_id, started_at DESC)",
+    "ALTER TABLE koc_syncs ADD COLUMN IF NOT EXISTS heartbeat_at TIMESTAMPTZ",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_payload_hash TEXT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_source_hash TEXT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS koc_mapping_version INTEGER",
+    "CREATE INDEX IF NOT EXISTS ix_applicants_job_sort ON applicants (job_id, sort_order, id)",
+    "CREATE INDEX IF NOT EXISTS ix_applicants_job_stats_src "
+    "ON applicants (job_id, ai_match_status, oracle_sync_status, source, koc_synced_at)",
+    "DROP INDEX IF EXISTS ix_applicants_job_stats",
+    "UPDATE applicants SET ai_match_status = 'Not evaluated', status = 'not_evaluated', "
     "ai_summary_text = replace(ai_summary_text, '0 of 0 requirements are confirmed by Oracle''s data.', "
     "'The job lists no requirements, so the AI has not evaluated this applicant.') "
     "WHERE source = 'koc' AND ai_match_status <> 'Not evaluated' "
     "AND COALESCE(requirements_json, '[]'::jsonb) = '[]'::jsonb "
     "AND COALESCE(extracted_docs_data_json::text, '') IN ('', '{}', '[]', 'null') AND user_edited_at IS NULL",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS review_stage TEXT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS screened_by TEXT",
-    "ALTER TABLE cv_rec_applicants ADD COLUMN IF NOT EXISTS review_stage_version INTEGER",
-    "CREATE INDEX IF NOT EXISTS ix_cv_rec_applicants_job_stage ON cv_rec_applicants (job_id, review_stage, screened_by)",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS review_stage TEXT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS screened_by TEXT",
+    "ALTER TABLE applicants ADD COLUMN IF NOT EXISTS review_stage_version INTEGER",
+    "CREATE INDEX IF NOT EXISTS ix_applicants_job_stage ON applicants (job_id, review_stage, screened_by)",
 )
 
 SYNC_STALE_MINUTES = 30
@@ -155,7 +154,7 @@ def _today() -> str:
 async def job_description(job_id: str) -> Optional[str]:
     async with _cursor() as cur:
         await cur.execute(
-            "SELECT bilingual_meta_json->>'kocDescription' AS description FROM cv_rec_jobs WHERE id = %s", (job_id,)
+            "SELECT bilingual_meta_json->>'kocDescription' AS description FROM jobs WHERE id = %s", (job_id,)
         )
         row = await cur.fetchone()
     return (row or {}).get("description") or None
@@ -164,7 +163,7 @@ async def job_description(job_id: str) -> Optional[str]:
 async def job_specializations(job_id: str) -> Optional[Dict[str, Any]]:
     async with _cursor() as cur:
         await cur.execute(
-            "SELECT bilingual_meta_json->'kocSpecializations' AS value FROM cv_rec_jobs WHERE id = %s", (job_id,)
+            "SELECT bilingual_meta_json->'kocSpecializations' AS value FROM jobs WHERE id = %s", (job_id,)
         )
         row = await cur.fetchone()
     value = (row or {}).get("value")
@@ -174,7 +173,7 @@ async def job_specializations(job_id: str) -> Optional[Dict[str, Any]]:
 async def save_job_specializations(job_id: str, value: Dict[str, Any]) -> None:
     async with _cursor() as cur:
         await cur.execute(
-            "UPDATE cv_rec_jobs SET bilingual_meta_json = jsonb_set(COALESCE(bilingual_meta_json, '{}'::jsonb), "
+            "UPDATE jobs SET bilingual_meta_json = jsonb_set(COALESCE(bilingual_meta_json, '{}'::jsonb), "
             "'{kocSpecializations}', %s::jsonb) WHERE id = %s",
             (json.dumps(value, ensure_ascii=False), job_id),
         )
@@ -210,20 +209,20 @@ async def upsert_job(job: Dict[str, Any], owner_user_id: str) -> Tuple[Dict[str,
     )
     async with _cursor() as cur:
         await cur.execute(
-            "SELECT id FROM cv_rec_jobs WHERE owner_user_id = %s AND koc_vacancy_id = %s",
+            "SELECT id FROM jobs WHERE owner_user_id = %s AND koc_vacancy_id = %s",
             (owner_user_id, job["kocVacancyId"]),
         )
         existing = await cur.fetchone()
         if existing:
             await cur.execute(
                 """
-                UPDATE cv_rec_jobs
+                UPDATE jobs
                 SET title_ar = %s, subtitle = %s, campaign_title = %s, company_name = %s, reference_code = %s,
                     application_period = %s, requirement_tags = %s::jsonb, requirements_json = %s::jsonb,
                     required_documents_json = %s::jsonb, extracted_summary = %s,
                     -- The specializations read from the description stay: they are read again only when it changes.
                     bilingual_meta_json = %s::jsonb || COALESCE(jsonb_strip_nulls(jsonb_build_object(
-                        'kocSpecializations', cv_rec_jobs.bilingual_meta_json->'kocSpecializations')), '{}'::jsonb),
+                        'kocSpecializations', jobs.bilingual_meta_json->'kocSpecializations')), '{}'::jsonb),
                     source = 'koc', koc_advert_id = %s, koc_synced_at = NOW()
                 WHERE id = %s
                 RETURNING *
@@ -231,12 +230,12 @@ async def upsert_job(job: Dict[str, Any], owner_user_id: str) -> Tuple[Dict[str,
                 (*common, existing["id"]),
             )
             return database._format_job(await cur.fetchone(), []), False
-        await cur.execute("SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cv_rec_jobs")
+        await cur.execute("SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM jobs")
         row = await cur.fetchone()
         next_sort = int(row["next_sort"]) if row else 0
         await cur.execute(
             """
-            INSERT INTO cv_rec_jobs
+            INSERT INTO jobs
             (title_ar, subtitle, campaign_title, company_name, reference_code, application_period,
              requirement_tags, requirements_json, required_documents_json, extracted_summary, bilingual_meta_json,
              koc_advert_id, id, owner_user_id, status, created_at, sort_order, source, koc_vacancy_id, koc_synced_at)
@@ -333,7 +332,7 @@ async def upsert_applicant(
         await cur.execute(
             "SELECT id, extracted_docs_data_json, koc_request_json, user_edited_at, koc_source_hash, "
             "koc_mapping_version, koc_state_json, attachments_json, extra_attachments_json, oracle_sync_status, "
-            "COALESCE(koc_request_lock_until > NOW(), FALSE) AS sending FROM cv_rec_applicants "
+            "COALESCE(koc_request_lock_until > NOW(), FALSE) AS sending FROM applicants "
             "WHERE job_id = %s AND koc_assignment_id = %s FOR UPDATE",
             (job_id, app["kocAssignmentId"]),
         )
@@ -341,13 +340,13 @@ async def upsert_applicant(
         if existing:
             params["id"] = existing["id"]
             if existing.get("sending"):
-                await cur.execute("SELECT * FROM cv_rec_applicants WHERE id = %(id)s", params)
+                await cur.execute("SELECT * FROM applicants WHERE id = %(id)s", params)
                 return database._format_applicant(await cur.fetchone()), "kept_checks"
             new_data = koc_data_changed(existing, app, source_hash)
             mapped = (existing.get("koc_mapping_version") or 1) >= mapping.APPLICANT_MAPPING_VERSION
             if not new_data and mapped:
                 await cur.execute(
-                    "UPDATE cv_rec_applicants SET koc_synced_at = NOW(), koc_source_hash = %(source_hash)s, "
+                    "UPDATE applicants SET koc_synced_at = NOW(), koc_source_hash = %(source_hash)s, "
                     "koc_state_json = jsonb_set(koc_state_json, '{syncedAt}', to_jsonb(%(synced_at)s::text)) "
                     "WHERE id = %(id)s RETURNING id, attachments_json, extra_attachments_json",
                     params,
@@ -375,11 +374,11 @@ async def upsert_applicant(
                 )
             )
             fields = ", ".join(sync_fields(checked, request, app["kocState"]))
-            await cur.execute(f"UPDATE cv_rec_applicants SET {fields} WHERE id = %(id)s RETURNING *", params)
+            await cur.execute(f"UPDATE applicants SET {fields} WHERE id = %(id)s RETURNING *", params)
             outcome = "remapped" if not new_data else "kept_checks" if checked else "updated"
             return database._format_applicant(await cur.fetchone()), outcome
         await cur.execute(
-            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM cv_rec_applicants WHERE job_id = %s", (job_id,)
+            "SELECT COALESCE(MIN(sort_order), 0) - 1 AS next_sort FROM applicants WHERE job_id = %s", (job_id,)
         )
         row = await cur.fetchone()
         params["sort_order"] = int(row["next_sort"]) if row else 0
@@ -396,7 +395,7 @@ async def upsert_applicant(
         )
         await cur.execute(
             """
-            INSERT INTO cv_rec_applicants
+            INSERT INTO applicants
             (id, job_id, name, civil_id, specialization, institution, gpa, applied_at,
              oracle_sync_status, oracle_sync_time, attachment_slots, attached_count, total_attachments,
              ai_match_percent, ai_match_status, status, intact_count, review_count, missing_count,
@@ -427,8 +426,7 @@ async def save_attachments(
 ) -> Optional[Dict[str, Any]]:
     async with _cursor() as cur:
         await cur.execute(
-            "SELECT attachments_json, extra_attachments_json FROM cv_rec_applicants WHERE job_id = %s AND id = %s "
-            "FOR UPDATE",
+            "SELECT attachments_json, extra_attachments_json FROM applicants WHERE job_id = %s AND id = %s FOR UPDATE",
             (job_id, applicant_id),
         )
         current = await cur.fetchone()
@@ -439,7 +437,7 @@ async def save_attachments(
         counts = slot_counts(attachments)
         await cur.execute(
             """
-            UPDATE cv_rec_applicants
+            UPDATE applicants
             SET attachments_json = %s::jsonb, extra_attachments_json = %s::jsonb, attachment_slots = %s::jsonb,
                 attached_count = %s, intact_count = %s, review_count = %s, missing_count = %s
             WHERE job_id = %s AND id = %s
@@ -532,7 +530,7 @@ def merge_received(current: List[Dict[str, Any]], synced: List[Dict[str, Any]]) 
 async def koc_assignment_ids(job_id: str) -> List[int]:
     async with _cursor() as cur:
         await cur.execute(
-            "SELECT koc_assignment_id FROM cv_rec_applicants WHERE job_id = %s AND koc_assignment_id IS NOT NULL",
+            "SELECT koc_assignment_id FROM applicants WHERE job_id = %s AND koc_assignment_id IS NOT NULL",
             (job_id,),
         )
         return sorted({int(r["koc_assignment_id"]) for r in await cur.fetchall()})
@@ -554,7 +552,7 @@ def _sync_run(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 
 _STALE_SYNCS_SQL = f"""
-    UPDATE cv_rec_koc_syncs
+    UPDATE koc_syncs
     SET state = '{SYNC_FAILED}', finished_at = NOW(), error = 'The sync stopped before it finished; start it again'
     WHERE owner_user_id = %s AND state = '{SYNC_RUNNING}'
       AND COALESCE(heartbeat_at, started_at) < NOW() - INTERVAL '{SYNC_STALE_MINUTES} minutes'
@@ -568,7 +566,7 @@ async def start_sync_run(
         await cur.execute(_STALE_SYNCS_SQL, (owner_user_id,))
         await cur.execute(
             f"""
-            INSERT INTO cv_rec_koc_syncs (id, owner_user_id, state, scope_json, requested_by)
+            INSERT INTO koc_syncs (id, owner_user_id, state, scope_json, requested_by)
             VALUES (%s, %s, '{SYNC_RUNNING}', %s::jsonb, %s)
             ON CONFLICT (owner_user_id) WHERE state = '{SYNC_RUNNING}' DO NOTHING
             RETURNING *
@@ -579,7 +577,7 @@ async def start_sync_run(
         if row:
             return _sync_run(row), True  # type: ignore[return-value]
         await cur.execute(
-            f"SELECT * FROM cv_rec_koc_syncs WHERE owner_user_id = %s AND state = '{SYNC_RUNNING}'", (owner_user_id,)
+            f"SELECT * FROM koc_syncs WHERE owner_user_id = %s AND state = '{SYNC_RUNNING}'", (owner_user_id,)
         )
         return _sync_run(await cur.fetchone()) or {}, False
 
@@ -589,8 +587,7 @@ async def finish_sync_run(
 ) -> None:
     async with database.get_db_cursor() as cur:
         await cur.execute(
-            "UPDATE cv_rec_koc_syncs SET state = %s, report_json = %s::jsonb, error = %s, finished_at = NOW() "
-            "WHERE id = %s",
+            "UPDATE koc_syncs SET state = %s, report_json = %s::jsonb, error = %s, finished_at = NOW() WHERE id = %s",
             (state, json.dumps(report) if report is not None else None, error, run_id),
         )
 
@@ -598,7 +595,7 @@ async def finish_sync_run(
 async def sync_progress(run_id: str, report: Dict[str, Any]) -> None:
     async with database.get_db_cursor() as cur:
         await cur.execute(
-            f"UPDATE cv_rec_koc_syncs SET report_json = %s::jsonb, heartbeat_at = NOW() "
+            f"UPDATE koc_syncs SET report_json = %s::jsonb, heartbeat_at = NOW() "
             f"WHERE id = %s AND state = '{SYNC_RUNNING}'",
             (json.dumps(report), run_id),
         )
@@ -608,7 +605,7 @@ async def latest_sync_run(owner_user_id: str) -> Optional[Dict[str, Any]]:
     async with database.get_db_cursor() as cur:
         await cur.execute(_STALE_SYNCS_SQL, (owner_user_id,))
         await cur.execute(
-            "SELECT * FROM cv_rec_koc_syncs WHERE owner_user_id = %s ORDER BY started_at DESC LIMIT 1",
+            "SELECT * FROM koc_syncs WHERE owner_user_id = %s ORDER BY started_at DESC LIMIT 1",
             (owner_user_id,),
         )
         return _sync_run(await cur.fetchone())
@@ -622,7 +619,7 @@ async def claim_applicant(job_id: str, applicant_id: str) -> bool:
     async with database.get_db_cursor() as cur:
         await cur.execute(
             """
-            UPDATE cv_rec_applicants SET koc_request_lock_until = NOW() + make_interval(secs => %s)
+            UPDATE applicants SET koc_request_lock_until = NOW() + make_interval(secs => %s)
             WHERE job_id = %s AND id = %s AND (koc_request_lock_until IS NULL OR koc_request_lock_until < NOW())
             RETURNING id
             """,
@@ -634,7 +631,7 @@ async def claim_applicant(job_id: str, applicant_id: str) -> bool:
 async def release_applicant(job_id: str, applicant_id: str) -> None:
     async with database.get_db_cursor() as cur:
         await cur.execute(
-            "UPDATE cv_rec_applicants SET koc_request_lock_until = NULL WHERE job_id = %s AND id = %s",
+            "UPDATE applicants SET koc_request_lock_until = NULL WHERE job_id = %s AND id = %s",
             (job_id, applicant_id),
         )
 
@@ -642,7 +639,7 @@ async def release_applicant(job_id: str, applicant_id: str) -> None:
 async def request_history(applicant_id: str, limit: int = 50) -> List[Dict[str, Any]]:
     async with database.get_db_cursor() as cur:
         await cur.execute(
-            "SELECT * FROM cv_rec_oracle_requests WHERE applicant_id = %s ORDER BY seq DESC LIMIT %s",
+            "SELECT * FROM oracle_requests WHERE applicant_id = %s ORDER BY seq DESC LIMIT %s",
             (applicant_id, limit),
         )
         return [dict(row) for row in await cur.fetchall()]
@@ -669,7 +666,7 @@ async def record_sending(
     async with database.get_db_cursor() as cur:
         await cur.execute(
             """
-            INSERT INTO cv_rec_oracle_requests
+            INSERT INTO oracle_requests
             (id, action_id, job_id, applicant_id, part, operation, role, reviewer_action, screener_id,
              assignment_id, vacancy_id, person_id, proposed_status, record_json, outcome, requested_by)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, 'sending', %s)
@@ -709,7 +706,7 @@ async def record_answer(
     async with database.get_db_cursor() as cur:
         await cur.execute(
             """
-            UPDATE cv_rec_oracle_requests
+            UPDATE oracle_requests
             SET outcome = %s, call_outcome = %s, message = %s, error_code = %s, http_status = %s, elapsed_ms = %s,
                 reply_excerpt = %s, answered_at = NOW()
             WHERE id = %s
@@ -737,7 +734,7 @@ async def save_request_state(
         params.update(status=status_fields[0], ai_match_status=status_fields[1])
     async with database.get_db_cursor() as cur:
         await cur.execute(
-            f"UPDATE cv_rec_applicants SET {', '.join(sets)} WHERE job_id = %(job_id)s AND id = %(id)s RETURNING *",
+            f"UPDATE applicants SET {', '.join(sets)} WHERE job_id = %(job_id)s AND id = %(id)s RETURNING *",
             params,
         )
         row = await cur.fetchone()
@@ -755,7 +752,7 @@ async def _store_stage(cur: Any, row: Dict[str, Any]) -> Dict[str, Any]:
         stage["review_stage_version"],
     ):
         await cur.execute(
-            f"UPDATE cv_rec_applicants SET {_STAGE_SQL} WHERE id = %(id)s RETURNING *", {**stage, "id": row["id"]}
+            f"UPDATE applicants SET {_STAGE_SQL} WHERE id = %(id)s RETURNING *", {**stage, "id": row["id"]}
         )
         app = database._format_applicant(await cur.fetchone())
     return app
@@ -769,14 +766,14 @@ _BACKFILL_SQL = """
                'gpaWorkflow', koc_state_json -> 'gpaWorkflow'
            ) AS koc_state,
            koc_request_json AS koc_request
-    FROM cv_rec_applicants
+    FROM applicants
     WHERE source = 'koc' AND review_stage_version IS DISTINCT FROM %s
 """
 
 
 async def backfill_review_stages() -> int:
     async with database.get_db_cursor() as cur:
-        await cur.execute("SELECT pg_advisory_xact_lock(hashtext('cv_recruitment.review_stages'))")
+        await cur.execute("SELECT pg_advisory_xact_lock(hashtext('talentdesk.review_stages'))")
         await cur.execute(_BACKFILL_SQL, (mapping.STAGE_VERSION,))
         groups: Dict[Tuple[Optional[str], Optional[str]], List[str]] = {}
         for r in await cur.fetchall():
@@ -789,7 +786,7 @@ async def backfill_review_stages() -> int:
             groups.setdefault(mapping.stage_columns(app), []).append(r["id"])
         for (stage, screened_by), ids in groups.items():
             await cur.execute(
-                "UPDATE cv_rec_applicants SET review_stage = %s, screened_by = %s, review_stage_version = %s "
+                "UPDATE applicants SET review_stage = %s, screened_by = %s, review_stage_version = %s "
                 "WHERE id = ANY(%s)",
                 (stage, screened_by, mapping.STAGE_VERSION, ids),
             )

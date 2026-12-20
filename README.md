@@ -34,41 +34,36 @@ TalentDesk API powers the [TalentDesk web app](https://github.com/Sarib110/Talen
 The codebase follows **Hexagonal Architecture (Ports and Adapters)**. Business rules sit in the centre and know nothing about HTTP, databases or cloud vendors. Everything external is reached through a port and plugged in at startup.
 
 ```mermaid
-flowchart LR
-    subgraph IN["Inbound adapters"]
-        HTTP["FastAPI routes<br/>auth · access guard · schemas"]
-    end
+flowchart TB
+    HTTP["Inbound adapter: FastAPI routes, auth, access guard"]
 
     subgraph CORE["Application core"]
-        direction TB
-        APP["Application<br/>use cases"]
-        PORTS{{"Ports<br/>interfaces"}}
-        DOMAIN["Domain<br/>pure rules and records"]
-        APP --> DOMAIN
-        APP --> PORTS
+        APP["Application: use cases"]
+        DOMAIN["Domain: pure rules and records"]
+        PORTS["Ports: interfaces"]
     end
 
     subgraph OUT["Outbound adapters"]
-        direction TB
         PG[("PostgreSQL")]
-        STORE["File storage<br/>GCS · Azure Blob · local"]
-        LLM["LLMs<br/>Gemini · Azure OpenAI"]
-        OCR["OCR<br/>Document AI · Document Intelligence"]
-        ORACLE["Oracle / KOC<br/>read and write-back"]
-        DOCS["Documents<br/>PDF · Office · advert image"]
-        MISC["Speech · malware scan"]
+        STORE["Storage: GCS, Azure Blob, local"]
+        LLM["LLM: Gemini, Azure OpenAI"]
+        OCR["OCR: Document AI, Document Intelligence"]
+        ORACLE["Oracle and KOC"]
+        DOCS["Documents: PDF, Office, advert image"]
     end
 
-    HTTP --> APP
-    PORTS -. implemented by .-> PG
-    PORTS -. implemented by .-> STORE
-    PORTS -. implemented by .-> LLM
-    PORTS -. implemented by .-> OCR
-    PORTS -. implemented by .-> ORACLE
-    PORTS -. implemented by .-> DOCS
-    PORTS -. implemented by .-> MISC
+    BOOT["bootstrap.wire()"]
 
-    BOOT["bootstrap.wire()"] -. binds adapters to ports .-> PORTS
+    HTTP --> APP
+    APP --> DOMAIN
+    APP --> PORTS
+    PORTS -.-> PG
+    PORTS -.-> STORE
+    PORTS -.-> LLM
+    PORTS -.-> OCR
+    PORTS -.-> ORACLE
+    PORTS -.-> DOCS
+    BOOT -. binds .-> PORTS
 
     classDef core fill:#EEF2FF,stroke:#6366F1,color:#1E1B4B
     classDef inbound fill:#ECFDF5,stroke:#10B981,color:#064E3B
@@ -76,7 +71,7 @@ flowchart LR
     classDef boot fill:#F1F5F9,stroke:#64748B,color:#0F172A
     class APP,PORTS,DOMAIN core
     class HTTP inbound
-    class PG,STORE,LLM,OCR,ORACLE,DOCS,MISC outbound
+    class PG,STORE,LLM,OCR,ORACLE,DOCS outbound
     class BOOT boot
 ```
 
@@ -218,7 +213,9 @@ Copy `.env.example` to `.env`. The main settings:
 | `GCP_PROJECT`, `GCS_BUCKET`, `DOCUMENT_AI_*` | Google Cloud services |
 | `AZURE_OPENAI_*`, `AZURE_STORAGE_*`, `AZURE_DOCUMENT_INTELLIGENCE_*` | Azure services |
 | `USE_LOCAL_STORAGE`, `LOCAL_UPLOAD_DIR` | Store files on disk for local development |
-| `CV_REC_TEAM_ADMINS`, `SUPER_USER_EMAILS` | Hiring team administrators |
+| `TEAM_ACCESS`, `TEAM_ADMINS`, `SUPER_USER_EMAILS` | Hiring team access and administrators |
+| `CHAT_MODEL`, `PRO_MODEL` | Default LLM models |
+| `KOC_*` | Oracle / KOC data source and decision write-back |
 | `CORS_ORIGINS`, `SHOW_DOCS`, `PORT`, `WORKERS` | Server settings |
 
 ## Testing

@@ -14,7 +14,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser, get_current_user
-from talentdesk.adapters.inbound.http.chat import build_agent_chat_router
+from talentdesk.adapters.inbound.http.chat import build_talk_router
 from talentdesk.adapters.inbound.http.dependencies import team_guard
 from talentdesk.adapters.inbound.http.local_hiring_routes import router as local_hiring_router
 from talentdesk.adapters.inbound.http.schemas import (
@@ -119,7 +119,7 @@ async def upload_general_batch(
     return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
 
 
-_STAGED_PREFIX = "cv_recruitment/uploads"
+_STAGED_PREFIX = "talentdesk/uploads"
 
 
 class _UploadSlot(BaseModel):
@@ -1235,7 +1235,7 @@ async def chat_with_copilot(
     req: ChatRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    session_id = req.session_id or f"cvrec-{uuid4().hex[:8]}"
+    session_id = req.session_id or f"talentdesk-{uuid4().hex[:8]}"
     return await copilot.handle_chat_turn(
         session_id, req.message, req.context, owner_user_id=_uid(user), requested_by=user.email or user.user_id
     )
@@ -1255,8 +1255,8 @@ async def get_chat_history(
 router.include_router(local_hiring_router)
 
 
-router.include_router(build_agent_chat_router(ApplicantChatAdapter(), scope="applicants"))
+router.include_router(build_talk_router(ApplicantChatAdapter(), scope="applicants"))
 
 
 for _adapter, _scope in PAGE_CHATS:
-    router.include_router(build_agent_chat_router(_adapter, scope=_scope, speech=False))
+    router.include_router(build_talk_router(_adapter, scope=_scope, speech=False))

@@ -25,8 +25,8 @@ logger = logging.getLogger("talentdesk.application.general_hiring")
 
 NOT_STATED = workbook.NOT_STATED
 DEFAULT_POSITION = "General position"
-TEXT_LIMIT = max(20000, int(os.getenv("CV_REC_GENERAL_TEXT_LIMIT", "400000") or 400000))
-_CONCURRENCY = max(1, int(os.getenv("CV_REC_GENERAL_CONCURRENCY", "3") or 3))
+TEXT_LIMIT = max(20000, int(os.getenv("EXTRACTION_TEXT_LIMIT", "400000") or 400000))
+_CONCURRENCY = max(1, int(os.getenv("EXTRACTION_CONCURRENCY", "3") or 3))
 
 ROLE_LABELS = dict(workbook.DEFAULT_COLUMNS)
 ROLE_LABELS.update({"dateOfBirth": "Date of Birth", "email": "Email", "phone": "Phone", "section": "Section"})

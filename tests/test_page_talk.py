@@ -464,7 +464,7 @@ def test_a_missing_item_is_not_found_and_nothing_changes(monkeypatch):
 def test_every_page_chat_has_its_own_agent_and_path():
     agents = [adapter.agent for adapter, _ in page_talk.PAGE_CHATS]
     scopes = [scope for _, scope in page_talk.PAGE_CHATS]
-    assert len(set(agents)) == len(agents) == 9 and "cv_recruitment" not in agents
+    assert len(set(agents)) == len(agents) == 9 and "talentdesk" not in agents
     assert len(set(scopes)) == 9 and all("/" not in scope for scope in scopes)
     for adapter, _ in page_talk.PAGE_CHATS:
         intro = adapter.prompt_intro.format(assistant="A", record="R", search_intro="S")

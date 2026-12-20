@@ -160,7 +160,7 @@ def test_an_admin_may_screen_and_review_anywhere_while_access_by_team_is_on():
 
 def test_team_admins_setting_replaces_super_users(monkeypatch):
     monkeypatch.setenv("SUPER_USER_EMAILS", "chief@example.com,second@example.com")
-    monkeypatch.setenv("CV_REC_TEAM_ADMINS", "second@example.com, Third@example.com")
+    monkeypatch.setenv("TEAM_ADMINS", "second@example.com, Third@example.com")
     assert team.built_in_admins() == {"second@example.com": "settings", "third@example.com": "settings"}
-    monkeypatch.delenv("CV_REC_TEAM_ADMINS")
+    monkeypatch.delenv("TEAM_ADMINS")
     assert team.built_in_admins() == {"chief@example.com": "super", "second@example.com": "super"}

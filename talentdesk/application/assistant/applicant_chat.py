@@ -497,7 +497,7 @@ def page_facts(job: Dict[str, Any], app: Dict[str, Any], files: Sequence[Dict[st
 
 
 class ApplicantChatAdapter(AgentChatAdapter):
-    agent = "cv_recruitment"
+    agent = "applicant"
     record_label = (
         "job applicant: one applicant to a Local Hiring job posting, whose documents were checked against the "
         "posting's requirements"
@@ -509,11 +509,11 @@ class ApplicantChatAdapter(AgentChatAdapter):
 
     @property
     def model(self) -> str:
-        return os.getenv("CV_REC_TALK_MODEL", "").strip() or "gemini-3-flash-preview"
+        return os.getenv("TALK_MODEL", "").strip() or "gemini-3-flash-preview"
 
     @property
     def thinking_level(self) -> str:
-        return os.getenv("CV_REC_TALK_THINKING", "").strip() or "low"
+        return os.getenv("TALK_THINKING", "").strip() or "low"
 
     @property
     def viewable(self) -> bool:
@@ -724,7 +724,7 @@ class ApplicantChatAdapter(AgentChatAdapter):
         )
 
     def _documents_budget(self, scope: Dict[str, Any], record_id: str) -> int:
-        raw = os.getenv("CV_REC_TALK_DOCUMENTS_CHARS", "").strip()
+        raw = os.getenv("TALK_DOCUMENTS_CHARS", "").strip()
         if raw.isdigit():
             return int(raw)
         if not _is_azure():

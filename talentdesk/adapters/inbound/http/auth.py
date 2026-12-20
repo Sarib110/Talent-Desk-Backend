@@ -62,7 +62,7 @@ security = HTTPBearer(auto_error=False)
 SECRET_KEY = os.environ.get("JWT_SECRET_KEY")
 if not SECRET_KEY:
     raise RuntimeError(
-        "JWT_SECRET_KEY environment variable is required. Set AgentTokenSettings__SharedSecretKey from Nebras portal."
+        "JWT_SECRET_KEY environment variable is required. Set it to the secret the portal signs user tokens with."
     )
 ALGORITHM = "HS256"
 
