@@ -11,7 +11,7 @@ def _job(job_id, sort_order):
         "title_ar": "",
         "subtitle": job_id,
         "campaign_title": "Advert",
-        "company_name": "Kuwait Oil Company",
+        "company_name": "Example Company",
         "reference_code": job_id,
         "application_period": "",
         "requirement_tags": [],
@@ -22,9 +22,9 @@ def _job(job_id, sort_order):
         "created_at": "2026-12-01",
         "sort_order": sort_order,
         "source": "local",
-        "koc_advert_id": None,
-        "koc_vacancy_id": None,
-        "koc_synced_at": None,
+        "hr_advert_id": None,
+        "hr_vacancy_id": None,
+        "hr_synced_at": None,
     }
 
 

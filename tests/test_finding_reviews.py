@@ -7,21 +7,21 @@ from fastapi import HTTPException
 from talentdesk.adapters.inbound.http import routes as cv_router
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser
 from talentdesk.adapters.outbound.postgres import database as db
-from talentdesk.adapters.outbound.postgres import local_hiring_store as koc_store
+from talentdesk.adapters.outbound.postgres import local_hiring_store as hr_store
 
 USER = AuthenticatedUser(user_id="u1", email="reviewer@example.com", name="Made-up Reviewer")
 
 JOB = {
     "id": "job-1",
-    "source": "koc",
-    "requirements": [{"id": "koc-min-gpa", "label": "Minimum GPA 2.5"}],
-    "requiredDocuments": [{"id": "koc-civil_id", "title": "Civil ID", "required": True}],
+    "source": "hr",
+    "requirements": [{"id": "hr-min-gpa", "label": "Minimum GPA 2.5"}],
+    "requiredDocuments": [{"id": "hr-civil_id", "title": "Civil ID", "required": True}],
 }
 APP = {
     "id": "app-1",
     "name": "Made-up Applicant",
-    "requirements": [{"id": "koc-min-gpa", "passed": True}],
-    "attachments": [{"id": "koc-civil_id", "status": "Intact"}],
+    "requirements": [{"id": "hr-min-gpa", "passed": True}],
+    "attachments": [{"id": "hr-civil_id", "status": "Intact"}],
     "extraAttachments": [{"id": "extra-1", "status": "Needs review"}],
     "findingReviews": {},
 }
@@ -61,8 +61,8 @@ def _verify(key, verified):
 
 
 def test_a_comment_is_stored_under_its_finding_with_the_logged_in_author(stored):
-    res = _comment("koc-min-gpa", "  Original document reviewed and matched.  ")
-    review = res["applicant"]["findingReviews"]["koc-min-gpa"]
+    res = _comment("hr-min-gpa", "  Original document reviewed and matched.  ")
+    review = res["applicant"]["findingReviews"]["hr-min-gpa"]
     assert review["verified"] is None
     [comment] = review["comments"]
     assert comment["text"] == "Original document reviewed and matched."
@@ -72,17 +72,17 @@ def test_a_comment_is_stored_under_its_finding_with_the_logged_in_author(stored)
 
 
 def test_comments_are_kept_in_order(stored):
-    _comment("koc-civil_id", "First")
-    res = _comment("koc-civil_id", "Second")
-    assert [c["text"] for c in res["applicant"]["findingReviews"]["koc-civil_id"]["comments"]] == ["First", "Second"]
+    _comment("hr-civil_id", "First")
+    res = _comment("hr-civil_id", "Second")
+    assert [c["text"] for c in res["applicant"]["findingReviews"]["hr-civil_id"]["comments"]] == ["First", "Second"]
 
 
 def test_an_empty_or_long_comment_is_refused(stored):
     with pytest.raises(HTTPException) as empty:
-        _comment("koc-min-gpa", "   ")
+        _comment("hr-min-gpa", "   ")
     assert empty.value.status_code == 400
     with pytest.raises(HTTPException) as long:
-        _comment("koc-min-gpa", "x" * (cv_router.FINDING_COMMENT_MAX + 1))
+        _comment("hr-min-gpa", "x" * (cv_router.FINDING_COMMENT_MAX + 1))
     assert long.value.status_code == 400
     assert stored["calls"] == 0
 
@@ -98,17 +98,17 @@ def test_an_unknown_finding_is_not_found(stored):
 
 def test_extra_documents_and_job_items_are_findings():
     keys = cv_router._finding_keys(JOB, APP)
-    assert {"koc-min-gpa", "koc-civil_id", "extra-1"} <= keys
+    assert {"hr-min-gpa", "hr-civil_id", "extra-1"} <= keys
 
 
 def test_verify_marks_and_unmarks_the_finding_keeping_its_comments(stored):
-    _comment("koc-civil_id", "Clear copy")
-    marked = _verify("koc-civil_id", True)["applicant"]["findingReviews"]["koc-civil_id"]
+    _comment("hr-civil_id", "Clear copy")
+    marked = _verify("hr-civil_id", True)["applicant"]["findingReviews"]["hr-civil_id"]
     assert marked["verified"]["by"] == "Made-up Reviewer"
     assert marked["verified"]["email"] == "reviewer@example.com"
     assert marked["verified"]["at"]
     assert [c["text"] for c in marked["comments"]] == ["Clear copy"]
-    cleared = _verify("koc-civil_id", False)["applicant"]["findingReviews"]["koc-civil_id"]
+    cleared = _verify("hr-civil_id", False)["applicant"]["findingReviews"]["hr-civil_id"]
     assert cleared["verified"] is None
     assert len(cleared["comments"]) == 1
 
@@ -130,6 +130,6 @@ def test_the_column_is_added_idempotently_and_read_back():
 
 @pytest.mark.parametrize("checked", [False, True])
 @pytest.mark.parametrize("request_", [{}, {"decision": {"status": "Suitable"}, "oracleBase": "x"}])
-def test_a_koc_sync_never_writes_the_reviews(checked, request_):
-    fields = " ".join(koc_store.sync_fields(checked, request_, {}))
+def test_a_hr_sync_never_writes_the_reviews(checked, request_):
+    fields = " ".join(hr_store.sync_fields(checked, request_, {}))
     assert "finding_reviews" not in fields

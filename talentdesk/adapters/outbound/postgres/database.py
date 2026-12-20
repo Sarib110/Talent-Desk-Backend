@@ -13,7 +13,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
 
-from talentdesk.config import OWNER_ID
+from talentdesk.config import COMPANY_NAME, OWNER_ID
 from talentdesk.domain.local_hiring.filters import MATCH_FILTERS, SEARCH_MAX_LENGTH, STAGE_FILTERS
 
 _KUWAIT = timezone(timedelta(hours=3), "Asia/Kuwait")
@@ -109,7 +109,7 @@ def _default_cv_sections(cv: Dict[str, Any]) -> List[Dict[str, Any]]:
                 {
                     "key": "currentRole",
                     "labelKey": "cvReview.fields.currentRole",
-                    "value": f"{title} · Kuwait Oil Company",
+                    "value": " · ".join(part for part in (title, COMPANY_NAME) if part),
                     "status": "ok",
                     "bounding_boxes": [],
                 },
@@ -478,7 +478,7 @@ async def init_db() -> None:
 
     filled = await local_hiring_store.backfill_review_stages()
     if filled:
-        logger.info("screening stage set for %s KOC applicants", filled)
+        logger.info("screening stage set for %s Oracle applicants", filled)
     await seed_if_empty()
 
 
@@ -1258,10 +1258,10 @@ _STATS_SQL = f"""
            COUNT(*) FILTER (WHERE a.ai_match_status = 'Matching pending documents') AS review,
            COUNT(*) FILTER (WHERE a.ai_match_status = 'Not matching') AS not_matching,
            COUNT(*) FILTER (WHERE a.ai_match_status = 'Not evaluated') AS not_evaluated,
-           COUNT(*) FILTER (WHERE a.oracle_sync_status = 'Pending' AND a.source = 'koc') AS pending,
-           COUNT(*) FILTER (WHERE a.oracle_sync_status = 'Failed' AND a.source = 'koc') AS failed,
+           COUNT(*) FILTER (WHERE a.oracle_sync_status = 'Pending' AND a.source = 'hr') AS pending,
+           COUNT(*) FILTER (WHERE a.oracle_sync_status = 'Failed' AND a.source = 'hr') AS failed,
            AVG(a.ai_match_percent) FILTER (WHERE a.ai_match_status <> 'Not evaluated') AS average_match,
-           MAX(a.koc_synced_at) AS last_read,
+           MAX(a.hr_synced_at) AS last_read,
            COUNT(*) FILTER (WHERE a.review_stage = 'screening') AS to_screen,
            COUNT(*) FILTER (WHERE a.review_stage = 'review') AS waiting_review,
            COUNT(*) FILTER (WHERE a.review_stage = 'review' AND {_NOT_MINE_SQL}) AS to_review,
@@ -1284,8 +1284,8 @@ _MATCH_COUNT = {
 _STAGE_COUNT = {"screening": "toScreen", "review": "toReview", "sentBack": "sentBack", "done": "reviewed"}
 
 APPLICANT_SEARCH_SQL = (
-    "concat_ws(' ', name, civil_id, specialization, institution, id, koc_assignment_id::text, koc_person_id::text, "
-    "koc_state_json->>'applicantNumber') ILIKE %s ESCAPE '\\'"
+    "concat_ws(' ', name, civil_id, specialization, institution, id, hr_assignment_id::text, hr_person_id::text, "
+    "hr_state_json->>'applicantNumber') ILIKE %s ESCAPE '\\'"
 )
 
 
@@ -1322,29 +1322,29 @@ def _format_job(
         "requiredDocuments": j.get("required_documents_json") or [],
         "announcementImageUri": j.get("announcement_image_uri"),
         "announcementMimeType": j.get("announcement_mime_type"),
-        "announcementGenerated": (j.get("source") or "local") == "koc" and not j.get("announcement_image_uri"),
+        "announcementGenerated": (j.get("source") or "local") == "hr" and not j.get("announcement_image_uri"),
         "extractedSummary": j.get("extracted_summary"),
         "extractedSummaryAr": meta.get("extractedSummaryAr") or j.get("extracted_summary"),
         "status": j["status"],
         "createdAt": j["created_at"],
         "applicants": applicants,
         "source": j.get("source") or "local",
-        "kocAdvertId": j.get("koc_advert_id"),
-        "kocVacancyId": j.get("koc_vacancy_id"),
-        "kocSyncedAt": j["koc_synced_at"].isoformat() if hasattr(j.get("koc_synced_at"), "isoformat") else None,
+        "hrAdvertId": j.get("hr_advert_id"),
+        "hrVacancyId": j.get("hr_vacancy_id"),
+        "hrSyncedAt": j["hr_synced_at"].isoformat() if hasattr(j.get("hr_synced_at"), "isoformat") else None,
         "applicantStats": _stats(stats),
     }
-    if out["source"] == "koc":
+    if out["source"] == "hr":
         from talentdesk.domain.local_hiring import mapping
 
-        closes = meta.get("kocClosesOn")
+        closes = meta.get("hrClosesOn")
         out.update(
-            department=meta.get("kocDepartment"),
-            oracleJobTitle=meta.get("kocJobTitle"),
-            opensOn=meta.get("kocOpensOn"),
+            department=meta.get("hrDepartment"),
+            oracleJobTitle=meta.get("hrJobTitle"),
+            opensOn=meta.get("hrOpensOn"),
             closesOn=closes,
             open=(closes >= mapping.kuwait_today().isoformat()) if closes else None,
-            facts=meta.get("kocFacts") or None,
+            facts=meta.get("hrFacts") or None,
         )
     if brief:
         for key in ("requirements", "requiredDocuments", "extractedSummary", "extractedSummaryAr"):
@@ -1355,7 +1355,7 @@ def _format_job(
 _BRIEF_JOB_COLUMNS = (
     "id, owner_user_id, title_ar, subtitle, campaign_title, company_name, reference_code, application_period, "
     "requirement_tags, announcement_image_uri, announcement_mime_type, "
-    "bilingual_meta_json - 'extractedSummaryAr' - 'kocDescription' AS bilingual_meta_json, status, created_at, sort_order, source, koc_advert_id, koc_vacancy_id, koc_synced_at"
+    "bilingual_meta_json - 'extractedSummaryAr' - 'hrDescription' AS bilingual_meta_json, status, created_at, sort_order, source, hr_advert_id, hr_vacancy_id, hr_synced_at"
 )
 
 
@@ -1470,13 +1470,13 @@ _ACTION_LISTS = {
     "toScreen": f"a.review_stage = 'screening' AND {_NOT_FAILED_SQL}",
     "toReview": f"a.review_stage = 'review' AND {_NOT_MINE_SQL} AND {_NOT_FAILED_SQL}",
     "sentBack": "a.review_stage = 'sentBack'",
-    "problems": "a.source = 'koc' AND a.oracle_sync_status = 'Failed' AND a.review_stage IS DISTINCT FROM 'sentBack'",
+    "problems": "a.source = 'hr' AND a.oracle_sync_status = 'Failed' AND a.review_stage IS DISTINCT FROM 'sentBack'",
 }
 
 
 _PENDING_DOCUMENTS_SQL = (
     "a.ai_match_status = 'Matching pending documents' "
-    "AND (COALESCE(a.source, 'local') <> 'koc' OR a.review_stage IN ('screening', 'sentBack'))"
+    "AND (COALESCE(a.source, 'local') <> 'hr' OR a.review_stage IN ('screening', 'sentBack'))"
 )
 
 
@@ -1544,7 +1544,7 @@ async def local_hiring_actions(
         totals = await cur.fetchone() or {}
         await cur.execute(
             f"""
-            SELECT a.id, a.job_id, a.name, a.missing_count, a.review_count, a.applied_at, a.koc_state_json,
+            SELECT a.id, a.job_id, a.name, a.missing_count, a.review_count, a.applied_at, a.hr_state_json,
                    j.reference_code, j.subtitle AS job_title, j.title_ar AS job_title_ar
             FROM applicants a JOIN jobs j ON j.id = a.job_id
             WHERE j.owner_user_id = %s AND {_PENDING_DOCUMENTS_SQL}{seen_sql}
@@ -1562,7 +1562,7 @@ async def local_hiring_actions(
                 "jobTitle": r.get("job_title"),
                 "jobTitleAr": r.get("job_title_ar"),
                 "appliedAt": r.get("applied_at"),
-                "appliedOn": _iso_day((r.get("koc_state_json") or {}).get("applicationDate")),
+                "appliedOn": _iso_day((r.get("hr_state_json") or {}).get("applicationDate")),
                 "missingCount": r["missing_count"] or 0,
                 "reviewCount": r["review_count"] or 0,
             }
@@ -1583,22 +1583,22 @@ _EXPORT_STAGES = {
 
 
 def _export_status(row: Dict[str, Any]) -> str:
-    if row.get("source") != "koc":
+    if row.get("source") != "hr":
         return "Approved in the app" if row.get("oracle_sync_status") in ("Synced", "Approved") else "Added in this app"
     return _EXPORT_STAGES.get(row.get("review_stage") or "", "Waiting for screening")
 
 
 def _export_oracle_status(row: Dict[str, Any]) -> Optional[str]:
-    if row.get("source") != "koc":
+    if row.get("source") != "hr":
         return "Not in Oracle"
     from talentdesk.domain.local_hiring import mapping
 
     state = (
         mapping.review_state(
             {
-                "source": "koc",
-                "kocState": row.get("koc_state_json") or {},
-                "kocRequest": row.get("koc_request_json") or {},
+                "source": "hr",
+                "hrState": row.get("hr_state_json") or {},
+                "hrRequest": row.get("hr_request_json") or {},
                 "oracleSyncStatus": row.get("oracle_sync_status"),
             }
         )
@@ -1625,7 +1625,7 @@ async def export_applicant_rows(owner_user_id: str = OWNER_ID, visible: Optional
                 f"""
                 SELECT a.id, a.name, a.civil_id, a.specialization, a.institution, a.gpa, a.applied_at,
                        a.ai_match_status, a.ai_match_percent, a.source, a.oracle_sync_status, a.review_stage,
-                       a.koc_state_json, a.koc_request_json,
+                       a.hr_state_json, a.hr_request_json,
                        j.reference_code, j.campaign_title, j.sort_order AS job_sort, a.sort_order AS app_sort
                 FROM applicants a JOIN jobs j ON j.id = a.job_id
                 WHERE j.owner_user_id = %s {where}
@@ -1664,7 +1664,7 @@ async def create_job(data: Dict[str, Any], owner_user_id: str = OWNER_ID) -> Dic
     title_en = (data.get("titleEn") or "New Job Announcement").strip()
     title_ar = (data.get("titleAr") or title_en).strip()
     campaign = (data.get("campaignTitle") or title_en).strip()
-    company = (data.get("companyName") or "Diyar United").strip()
+    company = (data.get("companyName") or COMPANY_NAME).strip()
     ref_code = (data.get("referenceCode") or f"JOB-{uuid4().hex[:5].upper()}").strip()
     period = (data.get("applicationPeriod") or "Open").strip()
     tags = data.get("requirementTags") or []
@@ -1756,14 +1756,14 @@ def _format_applicant(a: Dict[str, Any]) -> Dict[str, Any]:
         "hardcodedChecks": extra_docs.get("__hardcodedChecks") or [],
         "extraAttachments": a.get("extra_attachments_json") or [],
         "source": a.get("source") or "local",
-        "kocAssignmentId": a.get("koc_assignment_id"),
-        "kocPersonId": a.get("koc_person_id"),
-        "kocVacancyId": a.get("koc_vacancy_id"),
-        "kocState": a.get("koc_state_json") or {},
-        "kocRequest": a.get("koc_request_json") or {},
+        "hrAssignmentId": a.get("hr_assignment_id"),
+        "hrPersonId": a.get("hr_person_id"),
+        "hrVacancyId": a.get("hr_vacancy_id"),
+        "hrState": a.get("hr_state_json") or {},
+        "hrRequest": a.get("hr_request_json") or {},
         "findingReviews": a.get("finding_reviews_json") or {},
     }
-    if out["source"] == "koc":
+    if out["source"] == "hr":
         from talentdesk.domain.local_hiring import mapping
 
         out["oracleNote"] = mapping.applicant_oracle_state(out).get("oracleNote")
@@ -2234,7 +2234,7 @@ async def approve_applicant(job_id: str, applicant_id: str, owner_user_id: str =
                 status = 'matching'
             FROM jobs j
             WHERE a.job_id = j.id AND a.id = %s AND a.job_id = %s AND j.owner_user_id = %s
-              AND COALESCE(a.source, 'local') <> 'koc'
+              AND COALESCE(a.source, 'local') <> 'hr'
             RETURNING a.*
             """,
             (
@@ -2358,7 +2358,7 @@ SELECT
     (SELECT count(*) FROM onboarding_candidates WHERE owner_user_id = %(owner)s) AS onboarding,
     (SELECT max(seq) FROM oracle_requests) AS requests,
     (SELECT max(coalesce(answered_at, created_at)) FROM oracle_requests) AS answered,
-    (SELECT max(coalesce(finished_at, heartbeat_at, started_at)) FROM koc_syncs
+    (SELECT max(coalesce(finished_at, heartbeat_at, started_at)) FROM hr_syncs
       WHERE owner_user_id = %(owner)s) AS synced,
     (SELECT max(c.updated_at) FROM cvs c JOIN batches b ON b.id = c.batch_id
       WHERE b.owner_user_id = %(owner)s) AS cv_changed,

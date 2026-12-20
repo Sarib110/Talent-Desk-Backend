@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from talentdesk.adapters.outbound.postgres import local_hiring_store as koc_store
+from talentdesk.adapters.outbound.postgres import local_hiring_store as hr_store
 from talentdesk.application.local_hiring.sync import (
     FILE_BATCH_PEOPLE,
     SyncError,
@@ -15,7 +15,7 @@ from talentdesk.application.local_hiring.sync import (
 )
 from talentdesk.domain.local_hiring import mapping
 
-from .test_koc_mapping import ADVERT, DOCUMENTS, GPA_ROW, VACANCY, _applicant
+from .test_hr_mapping import ADVERT, DOCUMENTS, GPA_ROW, VACANCY, _applicant
 
 NOW = datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc)
 PDF = b"%PDF-1.4\n%test\n%%EOF"
@@ -72,13 +72,13 @@ class FakeStore:
         self.jobs, self.applicants, self.checked, self.saved = {}, {}, set(), []
 
     async def upsert_job(self, job, owner):
-        existing = self.jobs.get(job["kocVacancyId"])
+        existing = self.jobs.get(job["hrVacancyId"])
         stored = dict(job, id=existing["id"] if existing else f"job-{len(self.jobs) + 1}")
-        self.jobs[job["kocVacancyId"]] = stored
+        self.jobs[job["hrVacancyId"]] = stored
         return stored, existing is None
 
     async def upsert_applicant(self, job_id, app, source_hash=None):
-        key = (job_id, app["kocAssignmentId"])
+        key = (job_id, app["hrAssignmentId"])
         existing = self.applicants.get(key)
         if existing and existing["id"] in self.checked:
             return existing, "kept_checks"
@@ -97,7 +97,7 @@ class FakeStore:
                 self.applicants[key] = dict(app, attachments=attachments, extraAttachments=extras)
         return {"id": applicant_id, "attachments": attachments, "extraAttachments": extras}
 
-    async def koc_assignment_ids(self, job_id):
+    async def hr_assignment_ids(self, job_id):
         return sorted(assignment for (job, assignment) in self.applicants if job == job_id)
 
 
@@ -109,7 +109,7 @@ def _sync(reader, store, scope=SyncScope(3754644, 64664, ("Active Application",)
 def test_first_sync_creates_the_job_and_its_applicants():
     reader, store = FakeReader(applicants=[_applicant(), _applicant(ASSIGNMENT_ID=1002, PERSON_ID=2002)]), FakeStore()
     report = _sync(reader, store)
-    assert report.jobs == [{"jobId": "job-1", "kocVacancyId": 64664, "created": True, "applicants": 2}]
+    assert report.jobs == [{"jobId": "job-1", "hrVacancyId": 64664, "created": True, "applicants": 2}]
     assert report.applicants_created == 2 and report.documents_listed == 3
     assert ("vacancies", 3754644, [64664]) in reader.calls
     applicant_call = next(c for c in reader.calls if c[0] == "applicants")[1]
@@ -135,7 +135,7 @@ def test_a_second_sync_updates_instead_of_adding_and_leaves_unchanged_data_alone
     assert len(store.jobs) == 1 and len(store.applicants) == 1
 
 
-def test_only_kocs_own_data_decides_whether_an_applicant_is_new():
+def test_only_hrs_own_data_decides_whether_an_applicant_is_new():
     row = _applicant()
     base = source_hash(row, GPA_ROW, DOCUMENTS, VACANCY)
     assert (
@@ -155,19 +155,19 @@ def test_only_kocs_own_data_decides_whether_an_applicant_is_new():
 
 def _stored(**columns):
     return {
-        "koc_source_hash": None,
-        "koc_state_json": {"applicantStatus": "Active Application", "syncedAt": "x"},
+        "hr_source_hash": None,
+        "hr_state_json": {"applicantStatus": "Active Application", "syncedAt": "x"},
         **columns,
     }
 
 
-def test_a_stored_applicant_has_new_data_only_when_koc_changed_it():
-    app = {"kocState": {"applicantStatus": "Active Application", "syncedAt": "y"}}
-    assert koc_store.koc_data_changed(_stored(koc_source_hash="h1"), app, "h1") is False
-    assert koc_store.koc_data_changed(_stored(koc_source_hash="h1"), app, "h2") is True
-    assert koc_store.koc_data_changed(_stored(), app, "h1") is False
-    assert koc_store.koc_data_changed(_stored(), {"kocState": {"applicantStatus": "Unsuitable"}}, "h1") is True
-    assert koc_store.koc_data_changed(_stored(koc_source_hash="h1"), app, None) is True
+def test_a_stored_applicant_has_new_data_only_when_hr_changed_it():
+    app = {"hrState": {"applicantStatus": "Active Application", "syncedAt": "y"}}
+    assert hr_store.hr_data_changed(_stored(hr_source_hash="h1"), app, "h1") is False
+    assert hr_store.hr_data_changed(_stored(hr_source_hash="h1"), app, "h2") is True
+    assert hr_store.hr_data_changed(_stored(), app, "h1") is False
+    assert hr_store.hr_data_changed(_stored(), {"hrState": {"applicantStatus": "Unsuitable"}}, "h1") is True
+    assert hr_store.hr_data_changed(_stored(hr_source_hash="h1"), app, None) is True
 
 
 def test_applicants_the_ai_already_checked_keep_their_checks():
@@ -187,7 +187,7 @@ def test_applicants_already_in_the_agent_are_refreshed_whatever_their_status_now
     by_ids = [c[1] for c in reader.calls if c[0] == "applicants" and c[1].get("assignment_ids")]
     assert by_ids == [{"advert_id": 3754644, "vacancy_id": 64664, "assignment_ids": [1002]}]
     assert report.applicants_updated == 1 and report.applicants_unchanged == 1 and report.jobs[0]["applicants"] == 2
-    assert store.applicants[("job-1", 1002)]["kocState"]["applicantStatus"] == "Unsuitable"
+    assert store.applicants[("job-1", 1002)]["hrState"]["applicantStatus"] == "Unsuitable"
 
 
 def test_files_reach_applicants_whose_documents_were_checked_without_replacing_any():
@@ -233,7 +233,7 @@ def test_files_from_oracle_land_in_their_slots():
     assert report.files_received == 1
     [(data, key, mime)] = uploads
     assert data == PDF and mime == "application/pdf"
-    assert key.startswith("applicants/job-1/app-1/oracle_koc-civil_id_")
+    assert key.startswith("applicants/job-1/app-1/oracle_hr-civil_id_")
     _, _, attachments, _ = store.saved[0]
     civil = next(a for a in attachments if a["docType"] == "civil_id")
     assert civil["fileUri"] == f"gs://bucket/{key}" and civil["oracleFile"] is True
@@ -258,7 +258,7 @@ def test_every_file_of_a_type_can_be_opened_not_only_the_first():
     slot = next(a for a in attachments if a["docType"] == "civil_id")
     assert slot["fileName"] == "civil-front.pdf" and slot["fileUri"]
     [back] = [e for e in extras if e.get("extraFileOf")]
-    assert back["extraFileOf"] == slot["id"] and back["id"] == "koc-file-1"
+    assert back["extraFileOf"] == slot["id"] and back["id"] == "hr-file-1"
     assert back["fileName"] == "civil-back.pdf" and back["fileUri"] and back["docType"] == "civil_id"
     assert back["subtitle"] == "Another file of this document" and back["oracleFile"] is True
 
@@ -315,7 +315,7 @@ def test_an_unlimited_sync_reads_every_status_and_a_limited_one_adds_the_approve
     ]
 
 
-def test_everything_takes_every_advert_and_builds_the_jobs_koc_views_leave_out():
+def test_everything_takes_every_advert_and_builds_the_jobs_hr_views_leave_out():
     other = _applicant(
         ASSIGNMENT_ID=5001,
         PERSON_ID=6001,
@@ -334,7 +334,7 @@ def test_everything_takes_every_advert_and_builds_the_jobs_koc_views_leave_out()
     assert ("advert_ids",) in reader.calls
     assert report.adverts_total == 2 and report.adverts_done == 2 and report.applicants_created == 2
     built = store.jobs[70001]
-    assert built["titleEn"] == "Drilling Engineers 2019" and built["kocAdvertId"] == 4000001
+    assert built["titleEn"] == "Drilling Engineers 2019" and built["hrAdvertId"] == 4000001
     assert "Old Advert 2019" in built["campaignTitle"]
     assert seen and seen[-1] == 2
     json_report = report.to_json()
@@ -361,8 +361,8 @@ def test_everything_also_takes_the_applications_that_name_no_advert():
     assert report.adverts_total == 1 and report.adverts_done == 1 and report.applicants_created == 2
     assert any(c[0] == "applicants" and c[1].get("without_advert") for c in reader.calls)
     built = store.jobs[90001]
-    assert built["kocAdvertId"] is None and built["titleEn"] == "Direct Hire Technicians"
-    assert built["referenceCode"] == "KOC 90001" and built["campaignTitle"] == mapping.NO_ADVERT_EN
+    assert built["hrAdvertId"] is None and built["titleEn"] == "Direct Hire Technicians"
+    assert built["referenceCode"] == "Oracle 90001" and built["campaignTitle"] == mapping.NO_ADVERT_EN
     assert built["campaignTitleAr"] == mapping.NO_ADVERT_AR
     assert ("job-2", 7001) in store.applicants and len(store.applicants) == 2
 
@@ -422,7 +422,7 @@ def test_files_are_read_in_batches_of_people():
 
 
 def test_an_unknown_advert_is_refused():
-    with pytest.raises(SyncError, match="not in KOC's data"):
+    with pytest.raises(SyncError, match="not in Oracle's data"):
         _sync(FakeReader(), FakeStore(), scope=SyncScope(999))
 
 
@@ -435,13 +435,13 @@ def test_a_file_received_by_a_sync_never_replaces_one_added_while_it_ran():
     from talentdesk.adapters.outbound.postgres.local_hiring_store import merge_received
 
     current = [
-        {"id": "koc-civil_id", "docType": "civil_id"},
-        {"id": "koc-passport", "docType": "passport", "fileUri": "gs://bucket/uploaded-by-hr.pdf"},
+        {"id": "hr-civil_id", "docType": "civil_id"},
+        {"id": "hr-passport", "docType": "passport", "fileUri": "gs://bucket/uploaded-by-hr.pdf"},
     ]
     synced = [
-        {"id": "koc-civil_id", "docType": "civil_id", "fileUri": "gs://bucket/oracle_civil.pdf", "oracleFile": True},
-        {"id": "koc-passport", "docType": "passport", "fileUri": "gs://bucket/oracle_passport.pdf", "oracleFile": True},
-        {"id": "koc-file-1", "docType": "other", "fileUri": "gs://bucket/oracle_other.pdf", "oracleFile": True},
+        {"id": "hr-civil_id", "docType": "civil_id", "fileUri": "gs://bucket/oracle_civil.pdf", "oracleFile": True},
+        {"id": "hr-passport", "docType": "passport", "fileUri": "gs://bucket/oracle_passport.pdf", "oracleFile": True},
+        {"id": "hr-file-1", "docType": "other", "fileUri": "gs://bucket/oracle_other.pdf", "oracleFile": True},
     ]
     merged = merge_received(current, synced)
     assert [r["fileUri"] for r in merged] == [
@@ -451,24 +451,24 @@ def test_a_file_received_by_a_sync_never_replaces_one_added_while_it_ran():
     ]
 
 
-def test_a_changed_applicant_keeps_the_files_already_received_when_kocs_rows_replace_theirs():
+def test_a_changed_applicant_keeps_the_files_already_received_when_hrs_rows_replace_theirs():
     from talentdesk.adapters.outbound.postgres.local_hiring_store import _carry_received, keep_received
 
     current_slots = [
         {
-            "id": "koc-civil_id",
+            "id": "hr-civil_id",
             "docType": "civil_id",
             "fileUri": "gs://b/civil.pdf",
             "fileName": "civil.pdf",
             "status": "Needs review",
             "oracleFile": True,
         },
-        {"id": "koc-passport", "docType": "passport", "status": "Missing"},
+        {"id": "hr-passport", "docType": "passport", "status": "Missing"},
     ]
-    current_extras = [{"id": "koc-file-1", "docType": "other", "fileUri": "gs://b/other.pdf", "fileName": "other.pdf"}]
+    current_extras = [{"id": "hr-file-1", "docType": "other", "fileUri": "gs://b/other.pdf", "fileName": "other.pdf"}]
     synced_slots = [
-        {"id": "koc-civil_id", "docType": "civil_id", "fileName": "civil.pdf", "status": "Missing"},
-        {"id": "koc-passport", "docType": "passport", "status": "Missing"},
+        {"id": "hr-civil_id", "docType": "civil_id", "fileName": "civil.pdf", "status": "Missing"},
+        {"id": "hr-passport", "docType": "passport", "status": "Missing"},
     ]
 
     rows, kept = keep_received(synced_slots, current_slots, keep_unlisted=False)

@@ -5,10 +5,10 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from talentdesk.adapters.outbound.koc.bigquery import BigQueryError, KocBigQuery, query_parameter
-from talentdesk.koc_settings import KocSettings
+from talentdesk.adapters.outbound.hr.bigquery import BigQueryError, HrBigQuery, query_parameter
+from talentdesk.hr_settings import HrSettings
 
-SETTINGS = KocSettings(source_enabled=True, bq_project="test-project")
+SETTINGS = HrSettings(source_enabled=True, bq_project="test-project")
 QUERY_URL = "https://bigquery.googleapis.com/bigquery/v2/projects/test-project/queries"
 
 
@@ -16,8 +16,8 @@ async def _token() -> str:
     return "test-token"
 
 
-def _client(handler, retry_delays=(0, 0)) -> KocBigQuery:
-    return KocBigQuery(
+def _client(handler, retry_delays=(0, 0)) -> HrBigQuery:
+    return HrBigQuery(
         SETTINGS,
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         token=_token,
@@ -222,14 +222,14 @@ def test_no_retry_when_the_delays_are_empty():
 
 def test_table_names_are_checked_and_qualified():
     bq = _client(lambda r: httpx.Response(200, json={}))
-    assert bq.table("XXKOC_FAI_REC_DOCS_V") == "`test-project.HRSilver.XXKOC_FAI_REC_DOCS_V`"
+    assert bq.table("XXHR_FAI_REC_DOCS_V") == "`test-project.HRSilver.XXHR_FAI_REC_DOCS_V`"
     with pytest.raises(ValueError):
         bq.table("X; DROP TABLE")
 
 
 def test_a_project_is_required():
     with pytest.raises(ValueError):
-        KocBigQuery(KocSettings())
+        HrBigQuery(HrSettings())
 
 
 @pytest.mark.parametrize(

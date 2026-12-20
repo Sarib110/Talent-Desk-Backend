@@ -14,7 +14,7 @@ from talentdesk.domain.local_hiring.team import (
     job_keys,
 )
 
-JOB_KEY_COLUMNS = "id, koc_advert_id, source, campaign_title"
+JOB_KEY_COLUMNS = "id, hr_advert_id, source, campaign_title"
 
 SCHEMA_STATEMENTS = [
     """

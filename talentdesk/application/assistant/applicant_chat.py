@@ -124,11 +124,11 @@ VALUE_RULES = """- Write a value the way its line in EDITABLE TEXTS says: a requ
   decides the Intact, Review and Missing counts. When you change a status, say in your reply what changes with it.
   Once a screener's decision was sent to Oracle, the applicant's status stays as decided.
 - A document without a file is Missing until a file is uploaded: its status cannot change here.
-- Screening verdicts and reviews are not edits: for an applicant from KOC's Oracle, a screener sends the screening
+- Screening verdicts and reviews are not edits: for an applicant from Oracle's Oracle, a screener sends the screening
   verdict and another person approves it or sends it back, from the panel on the page; an applicant added in the
   app is approved with the page's Approve button. Never use ProposeEdits for them: asked to approve, reject, screen
   or review the applicant, say so in one sentence.
-- For an applicant from KOC's Oracle, the form data and the header's name, GPA, specialization and institution are
+- For an applicant from Oracle's Oracle, the form data and the header's name, GPA, specialization and institution are
   Oracle's and cannot change here: say so in one sentence; a GPA correction goes to Oracle as a GPA request."""
 
 PAGE_LABELS = {
@@ -144,8 +144,8 @@ PAGE_LABELS = {
     "oracleSyncStatus": "status",
     "oracleSyncTime": "status",
     "reviewState": "status",
-    "kocState": "Oracle",
-    "kocRequest": "request to Oracle",
+    "hrState": "Oracle",
+    "hrRequest": "request to Oracle",
     "civilId": "Civil ID",
     "extractedDocsData": "what the document check read",
     "hardcodedChecks": "identity checks",
@@ -261,8 +261,8 @@ def _form_label(label_key: str) -> str:
     return FORM_LABELS.get(label_key) or re.sub(r"(?<!^)(?=[A-Z])", " ", label_key.rsplit(".", 1)[-1]).capitalize()
 
 
-def _from_koc(app: Dict[str, Any]) -> bool:
-    return app.get("source") == "koc"
+def _from_hr(app: Dict[str, Any]) -> bool:
+    return app.get("source") == "hr"
 
 
 VERDICT_WORDS = {"correct personal data": "More information needed"}
@@ -275,7 +275,7 @@ def _verdict(status: Any) -> str:
 
 
 def screening_status(app: Dict[str, Any]) -> str:
-    if not _from_koc(app):
+    if not _from_hr(app):
         approved = app.get("oracleSyncStatus") in ("Synced", "Approved")
         return "Approved in the app (not in Oracle)" if approved else "Added in this app (not in Oracle)"
     state = app.get("reviewState") or {}
@@ -443,7 +443,7 @@ def page_facts(job: Dict[str, Any], app: Dict[str, Any], files: Sequence[Dict[st
                 f"{app.get('missingCount')} missing"
             ),
             "Where the applicant comes from (not shown on the page)": (
-                "KOC's Oracle, brought in by the sync" if _from_koc(app) else "uploaded in this workspace"
+                "Oracle's Oracle, brought in by the sync" if _from_hr(app) else "uploaded in this workspace"
             ),
         },
         "Job posting": {
@@ -474,11 +474,11 @@ def page_facts(job: Dict[str, Any], app: Dict[str, Any], files: Sequence[Dict[st
         or None,
         "What the document check read from each file (not shown on the page)": extracted or None,
     }
-    if _from_koc(app):
+    if _from_hr(app):
         oracle = applicant_oracle_state(app)
-        state = app.get("kocState") or {}
+        state = app.get("hrState") or {}
         review = app.get("reviewState") or {}
-        facts["Oracle (KOC)"] = {
+        facts["Oracle"] = {
             key: value
             for key, value in {
                 "Status in Oracle": oracle.get("oracleApplicantStatus"),
@@ -605,7 +605,7 @@ class ApplicantChatAdapter(AgentChatAdapter):
                     DOCUMENT_NOTE, ref, f"Note of document {number}: {name}", str(document.get("aiNote") or "")
                 )
             )
-        if not _from_koc(app):
+        if not _from_hr(app):
             for field in _form_fields(app):
                 key = str(field["labelKey"])
                 items.append(
@@ -796,7 +796,7 @@ class ApplicantChatAdapter(AgentChatAdapter):
 def _changed_columns(app: Dict[str, Any], key: str, ref: Optional[str], text: str) -> Any:
     if key == AI_SUMMARY:
         return {"ai_summary_text": text}
-    decided = bool((app.get("kocRequest") or {}).get("decision"))
+    decided = bool((app.get("hrRequest") or {}).get("decision"))
     if key in (REQUIREMENT_RESULT, REQUIREMENT_STATUS):
         requirements = _with_ids(app.get("requirements") or [], "req")
         target = next((r for r in requirements if r["id"] == ref), None)
@@ -837,8 +837,8 @@ def _changed_columns(app: Dict[str, Any], key: str, ref: Optional[str], text: st
             columns.update(status=status, ai_match_status=word)
         return columns
     if key == FORM_VALUE:
-        if _from_koc(app):
-            return "The form data of an applicant from KOC is Oracle's and cannot change here."
+        if _from_hr(app):
+            return "The form data of an applicant from Oracle is Oracle's and cannot change here."
         left = [dict(f) for f in app.get("leftFormFields") or []]
         right = [dict(f) for f in app.get("rightFormFields") or []]
         target = next((f for f in left + right if str(f.get("labelKey") or "") == ref), None)

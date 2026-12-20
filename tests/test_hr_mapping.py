@@ -101,33 +101,33 @@ def test_a_vacancy_becomes_a_job():
     assert job["titleEn"] == "Production Mechanics Nov24"
     assert job["titleAr"] == "ميكانيكا إنتاج - هندسة التصنيع"
     assert job["campaignTitle"] == "UD-UT Advert. OCT 2024"
-    assert job["referenceCode"] == "KOC 3754644/64664"
+    assert job["referenceCode"] == "Oracle 3754644/64664"
     assert job["applicationPeriod"] == "Nov 04, 2024 – Nov 18, 2024"
     assert job["requirementTags"] == ["Fresher - Diploma", "Production Mechanics Diploma", "Kuwaitis", "Grade 12"]
-    assert (job["kocAdvertId"], job["kocVacancyId"]) == (3754644, 64664)
+    assert (job["hrAdvertId"], job["hrVacancyId"]) == (3754644, 64664)
     assert len(job["extractedSummary"]) <= 601
 
 
 def test_requirements_come_from_the_vacancys_columns():
     reqs = {r["id"]: r for r in m.job_from_vacancy(ADVERT, VACANCY)["requirements"]}
     assert list(reqs) == [
-        "koc-min-gpa",
-        "koc-max-age",
-        "koc-nationality",
-        "koc-min-qualification",
-        "koc-major",
-        "koc-experience",
+        "hr-min-gpa",
+        "hr-max-age",
+        "hr-nationality",
+        "hr-min-qualification",
+        "hr-major",
+        "hr-experience",
     ]
-    assert reqs["koc-min-gpa"]["threshold"] == "2.00" and reqs["koc-min-gpa"]["category"] == "gpa"
-    assert reqs["koc-max-age"]["label"] == "Age must not exceed 36 years"
-    assert reqs["koc-experience"]["threshold"] == "10"
+    assert reqs["hr-min-gpa"]["threshold"] == "2.00" and reqs["hr-min-gpa"]["category"] == "gpa"
+    assert reqs["hr-max-age"]["label"] == "Age must not exceed 36 years"
+    assert reqs["hr-experience"]["threshold"] == "10"
     assert all(r["source"] == "oracle" and r["required"] for r in reqs.values())
 
 
 def test_document_slots_follow_the_vacancys_required_and_optional_flags():
     slots = {s["docType"]: s for s in m.job_from_vacancy(ADVERT, VACANCY)["requiredDocuments"]}
     assert len(slots) == 13
-    assert slots["civil_id"]["required"] and slots["civil_id"]["id"] == "koc-civil_id"
+    assert slots["civil_id"]["required"] and slots["civil_id"]["id"] == "hr-civil_id"
     assert slots["civil_id"]["titleAr"] == "البطاقة المدنية"
     assert not slots["photo"]["required"]
 
@@ -140,7 +140,7 @@ def test_empty_columns_add_nothing():
 
 
 @pytest.mark.parametrize(
-    "koc_type, doc_type",
+    "hr_type, doc_type",
     [
         ("Civil ID / البطاقة المدنية", "civil_id"),
         ("Social security certificate /  شهاده التأمينات الاجتماعية", "social_security"),
@@ -151,8 +151,8 @@ def test_empty_columns_add_nothing():
         (None, None),
     ],
 )
-def test_koc_document_types(koc_type, doc_type):
-    assert m.koc_document_doctype(koc_type) == doc_type
+def test_hr_document_types(hr_type, doc_type):
+    assert m.hr_document_doctype(hr_type) == doc_type
 
 
 def test_birth_date_and_age_from_the_civil_id():
@@ -166,12 +166,12 @@ def test_birth_date_and_age_from_the_civil_id():
 
 def _imported(applicant=None, gpa=GPA_ROW, documents=DOCUMENTS):
     job = m.job_from_vacancy(ADVERT, VACANCY)
-    return m.applicant_from_koc(applicant or _applicant(), gpa, documents, job, synced_at=SYNCED)
+    return m.applicant_from_hr(applicant or _applicant(), gpa, documents, job, synced_at=SYNCED)
 
 
 def test_an_application_becomes_an_applicant():
     app = _imported()
-    assert (app["kocAssignmentId"], app["kocPersonId"], app["kocVacancyId"]) == (1001, 2001, 64664)
+    assert (app["hrAssignmentId"], app["hrPersonId"], app["hrVacancyId"]) == (1001, 2001, 64664)
     assert app["name"] == "Test Applicant One" and app["civilId"] == "301031400123"
     assert (app["gpa"], app["institution"], app["specialization"]) == ("3.20", "Test University", "Computer Science")
     assert app["appliedAt"] == "Nov 04, 2024"
@@ -193,12 +193,12 @@ def test_listed_documents_fill_their_slots_and_wait_for_their_files():
 
 def test_requirements_oracles_data_can_confirm():
     reqs = {r["id"]: r for r in _imported()["requirements"]}
-    assert reqs["koc-min-gpa"]["passed"] and reqs["koc-min-gpa"]["severity"] == "ok"
-    assert reqs["koc-max-age"]["passed"] and reqs["koc-max-age"]["value"].startswith("Age 23")
-    assert reqs["koc-min-qualification"]["passed"]
-    assert reqs["koc-major"]["passed"]
-    assert reqs["koc-nationality"]["severity"] == "warning" and not reqs["koc-nationality"]["passed"]
-    assert reqs["koc-experience"]["severity"] == "warning"
+    assert reqs["hr-min-gpa"]["passed"] and reqs["hr-min-gpa"]["severity"] == "ok"
+    assert reqs["hr-max-age"]["passed"] and reqs["hr-max-age"]["value"].startswith("Age 23")
+    assert reqs["hr-min-qualification"]["passed"]
+    assert reqs["hr-major"]["passed"]
+    assert reqs["hr-nationality"]["severity"] == "warning" and not reqs["hr-nationality"]["passed"]
+    assert reqs["hr-experience"]["severity"] == "warning"
 
 
 def test_unconfirmed_requirements_and_unchecked_documents_mean_review():
@@ -211,7 +211,7 @@ def test_oracles_data_can_rule_an_applicant_out():
     low = dict(GPA_ROW, CURRENT_GPA="1.50")
     app = _imported(gpa=low)
     assert app["status"] == "not_matching" and app["aiMatchStatus"] == "Not matching"
-    assert {r["id"]: r for r in app["requirements"]}["koc-min-gpa"]["severity"] == "critical"
+    assert {r["id"]: r for r in app["requirements"]}["hr-min-gpa"]["severity"] == "critical"
     too_old = _imported(applicant=_applicant(NATIONAL_IDENTIFIER="280010100123"))
     assert too_old["status"] == "not_matching"
 
@@ -219,7 +219,7 @@ def test_oracles_data_can_rule_an_applicant_out():
 def test_a_job_without_requirements_gives_no_verdict():
     bare = {"ADVERTISEMENT_ID": 1, "VACANCY_ID": 2, "VACANCY_NAME": "Plain", "JOB_TITLE": "Plain English Title"}
     job = m.job_from_vacancy({"ADVERTISEMENT_ID": 1}, bare)
-    app = m.applicant_from_koc(_applicant(VACANCY_ID=2), GPA_ROW, [], job, synced_at=SYNCED)
+    app = m.applicant_from_hr(_applicant(VACANCY_ID=2), GPA_ROW, [], job, synced_at=SYNCED)
     assert app["status"] == "not_evaluated" and app["aiMatchStatus"] == "Not evaluated"
     assert app["aiMatchPercent"] == 0 and "no requirements" in app["aiSummaryText"]
 
@@ -227,7 +227,7 @@ def test_a_job_without_requirements_gives_no_verdict():
 def test_missing_oracle_data_is_said_plainly():
     app = _imported(gpa=None, documents=[])
     reqs = {r["id"]: r for r in app["requirements"]}
-    assert reqs["koc-min-gpa"]["value"].startswith("No GPA in Oracle yet")
+    assert reqs["hr-min-gpa"]["value"].startswith("No GPA in Oracle yet")
     assert app["gpa"] == "N/A" and app["institution"] == "Not specified"
     form = {f["labelKey"]: f["value"] for f in app["rightFormFields"]}
     assert form["applicantDetail.form.graduatedFrom"] == m.NOT_IN_ORACLE
@@ -280,7 +280,7 @@ def test_the_badge_note_says_what_is_open_in_oracle():
     )
     app = _imported(row)
     assert app["oracleSyncStatus"] == "Failed"
-    assert app["kocState"]["workflow"]["note"] == (
+    assert app["hrState"]["workflow"]["note"] == (
         "Sent back to the screener in Oracle and not applied: Update Status (Active Application to Unsuitable)."
     )
     pending = m.oracle_note(dict(row, WF_CURRENT_STATUS="Pending"))
@@ -292,8 +292,8 @@ def test_the_fingerprint_changes_only_with_oracles_workflow():
     pending = {"WF_CURRENT_STATUS": "Pending", "PROPOSED_VALUE": "Suitable", "CREATION_DATE": "2026-12-03T10:00:00"}
     base = _imported(_applicant(**pending))
     again = _imported(_applicant(**pending, APP_MOBILE="51111111"))
-    fingerprint = m.oracle_fingerprint(base["kocState"])
-    assert fingerprint == m.oracle_fingerprint(again["kocState"])
+    fingerprint = m.oracle_fingerprint(base["hrState"])
+    assert fingerprint == m.oracle_fingerprint(again["hrState"])
     for change in (
         {"WF_CURRENT_STATUS": "Approved"},
         {"CREATION_DATE": "2026-12-04T08:00:00"},
@@ -301,20 +301,20 @@ def test_the_fingerprint_changes_only_with_oracles_workflow():
         {"GPA_STATUS": "Pending"},
     ):
         changed = _imported(_applicant(**{**pending, **change}))
-        assert m.oracle_fingerprint(changed["kocState"]) != fingerprint, change
-    assert m.oracle_fingerprint(json.loads(json.dumps(base["kocState"]))) == fingerprint
+        assert m.oracle_fingerprint(changed["hrState"]) != fingerprint, change
+    assert m.oracle_fingerprint(json.loads(json.dumps(base["hrState"]))) == fingerprint
 
 
 def test_oracle_state_is_kept_for_the_write_back():
-    state = _imported(_applicant(WF_CURRENT_STATUS="Pending", PROPOSED_VALUE="Suitable"))["kocState"]
+    state = _imported(_applicant(WF_CURRENT_STATUS="Pending", PROPOSED_VALUE="Suitable"))["hrState"]
     assert state["workflow"]["status"] == "Pending" and state["workflow"]["proposedValue"] == "Suitable"
     assert state["gpa"]["gpa"] == "3.20" and state["gpa"]["qualificationType"] == "06 - Degree"
     assert [d["fileName"] for d in state["documents"]] == ["civil.pdf", "grades.pdf", "record.pdf"]
 
 
-def _decided(badge="Synced", workflow=None, request=None, source="koc"):
+def _decided(badge="Synced", workflow=None, request=None, source="hr"):
     state = {"applicantStatus": "Active Application", "workflow": workflow or {}, "gpaWorkflow": {}}
-    app = {"source": source, "oracleSyncStatus": badge, "kocState": state, "kocRequest": request or {}}
+    app = {"source": source, "oracleSyncStatus": badge, "hrState": state, "hrRequest": request or {}}
     if request is not None:
         request.setdefault("oracleBase", m.oracle_fingerprint(state))
     return app
@@ -398,7 +398,7 @@ def test_where_the_screeners_decision_stands(app, decision):
     assert m.oracle_decision(app) == decision
 
 
-def test_a_request_koc_has_caught_up_with_gives_way_to_oracles_workflow():
+def test_a_request_hr_has_caught_up_with_gives_way_to_oracles_workflow():
     app = _decided(
         workflow={"status": "Approved", "processType": "Update Status", "current": True},
         request={"role": "screener", "outcome": "accepted", "oracleBase": "an older copy"},
@@ -408,7 +408,7 @@ def test_a_request_koc_has_caught_up_with_gives_way_to_oracles_workflow():
 
 def _staged(status="Active Application", workflow=None, request=None, badge="Synced"):
     state = {"applicantStatus": status, "workflow": workflow or {}, "gpaWorkflow": {}}
-    app = {"source": "koc", "oracleSyncStatus": badge, "kocState": state, "kocRequest": request or {}}
+    app = {"source": "hr", "oracleSyncStatus": badge, "hrState": state, "hrRequest": request or {}}
     if request is not None:
         request.setdefault("oracleBase", m.oracle_fingerprint(state))
     return app
@@ -485,7 +485,7 @@ def test_an_approved_verdict_is_reviewed():
     assert state["stage"] == "done" and state["outcome"] == "Unsuitable" and state["review"]["action"] == "A"
     assert state["screening"]["by"] == "sara@example.com" and state["review"]["by"] == "omar@example.com"
     assert m.stage_columns(app) == ("done", None)
-    assert app["kocState"]["applicantStatus"] == "Active Application" and state["oracleStatus"] == "Unsuitable"
+    assert app["hrState"]["applicantStatus"] == "Active Application" and state["oracleStatus"] == "Unsuitable"
     synced = _staged(
         status="Unsuitable",
         request={

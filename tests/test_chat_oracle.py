@@ -19,20 +19,20 @@ STATE = {
 }
 
 
-def _koc_applicant(**overrides):
+def _hr_applicant(**overrides):
     app = {
         "id": "app-1",
         "name": "Jane Doe",
         "civilId": "290010112345",
-        "source": "koc",
+        "source": "hr",
         "aiMatchStatus": "Matching",
         "aiMatchPercent": 83,
         "oracleSyncStatus": "Failed",
         "oracleSyncTime": "From Oracle · Dec 03, 12:30",
         "attachedCount": 3,
         "totalAttachments": 5,
-        "kocState": STATE,
-        "kocRequest": {},
+        "hrState": STATE,
+        "hrRequest": {},
     }
     app.update(overrides)
     return app
@@ -52,7 +52,7 @@ def _local_applicant():
 
 
 def test_the_note_comes_from_whichever_is_newer():
-    assert chat_engine.oracle_state(_koc_applicant())["oracleNote"].startswith("Sent back to the screener")
+    assert chat_engine.oracle_state(_hr_applicant())["oracleNote"].startswith("Sent back to the screener")
     ours = {
         "oracleBase": oracle_fingerprint(STATE),
         "note": "Sent to Oracle as Suitable; waiting for the reviewer.",
@@ -62,7 +62,7 @@ def test_the_note_comes_from_whichever_is_newer():
         "at": "2026-12-03T11:05:00+00:00",
         "by": "user@example.com",
     }
-    state = chat_engine.oracle_state(_koc_applicant(kocRequest=ours, oracleSyncStatus="Pending"))
+    state = chat_engine.oracle_state(_hr_applicant(hrRequest=ours, oracleSyncStatus="Pending"))
     assert state["oracleNote"] == "Sent to Oracle as Suitable; waiting for the reviewer."
     assert state["lastOracleRequest"] == {
         "role": "screener",
@@ -71,7 +71,7 @@ def test_the_note_comes_from_whichever_is_newer():
         "at": "2026-12-03T11:05:00+00:00",
         "by": "user@example.com",
     }
-    caught_up = chat_engine.oracle_state(_koc_applicant(kocRequest=dict(ours, oracleBase="an older copy")))
+    caught_up = chat_engine.oracle_state(_hr_applicant(hrRequest=dict(ours, oracleBase="an older copy")))
     assert caught_up["oracleNote"].startswith("Sent back to the screener")
     assert chat_engine.oracle_state(_local_applicant()) == {}
 
@@ -80,10 +80,10 @@ def test_replies_say_what_the_approval_actually_did():
     local = chat_engine.approve_reply(_local_applicant(), "job-1", {"approved": True})
     assert local.startswith("Approved **Sam Local** (`app-9`) in the app for job `job-1`.")
     assert "Nothing was sent to Oracle" in local and "synced" not in local.lower()
-    koc = chat_engine.approve_reply(
-        _koc_applicant(), "job-1", {"approved": False, "oracle": {"note": chat_engine.SCREENER_PANEL_ONLY}}
+    hr = chat_engine.approve_reply(
+        _hr_applicant(), "job-1", {"approved": False, "oracle": {"note": chat_engine.SCREENER_PANEL_ONLY}}
     )
-    assert koc.startswith("Nothing was sent to Oracle for **Jane Doe** (`app-1`).") and "panel" in koc
+    assert hr.startswith("Nothing was sent to Oracle for **Jane Doe** (`app-1`).") and "panel" in hr
 
 
 def _db(monkeypatch, applicant, *, approved_locally=None):
@@ -92,7 +92,7 @@ def _db(monkeypatch, applicant, *, approved_locally=None):
 
     async def approve_applicant(job_id, applicant_id, owner_user_id=None):
         if approved_locally is None:
-            pytest.fail("an applicant from KOC must never be approved locally")
+            pytest.fail("an applicant from Oracle must never be approved locally")
         return approved_locally
 
     monkeypatch.setattr(chat_engine.database, "get_applicant", get_applicant)
@@ -103,8 +103,8 @@ def _resolved(app):
     return {"job_id": "job-1", "applicant_id": app["id"], "applicant": app, "cv": None, "onboarding": None}
 
 
-def test_the_chat_sends_nothing_to_oracle_for_a_koc_applicant(monkeypatch):
-    app = _koc_applicant()
+def test_the_chat_sends_nothing_to_oracle_for_a_hr_applicant(monkeypatch):
+    app = _hr_applicant()
     _db(monkeypatch, app)
     reply = asyncio.run(
         chat_engine._try_deterministic_intent(
@@ -125,7 +125,7 @@ def test_applicants_added_in_the_app_are_approved_in_the_app(monkeypatch):
 
 
 def test_the_model_path_sends_nothing_and_runs_off_the_event_loop(monkeypatch):
-    app = _koc_applicant()
+    app = _hr_applicant()
     _db(monkeypatch, app)
     saved, seen = [], {}
 
@@ -136,7 +136,7 @@ def test_the_model_path_sends_nothing_and_runs_off_the_event_loop(monkeypatch):
         return {
             "cvExtractionBatches": [],
             "onboardingCandidates": [],
-            "localHiringJobs": [{"id": "job-1", "referenceCode": "KOC 3754644/64664", "applicants": [app]}],
+            "localHiringJobs": [{"id": "job-1", "referenceCode": "Oracle 3754644/64664", "applicants": [app]}],
         }
 
     async def save(session_id, role, content, action_type=None, action_payload=None, owner_user_id=None):

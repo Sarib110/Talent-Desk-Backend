@@ -40,17 +40,17 @@ def valid_email(value: str) -> bool:
 
 
 def advert_key(job: Dict[str, Any]) -> str:
-    if job.get("kocAdvertId") is not None:
-        return str(job["kocAdvertId"])
-    if (job.get("source") or "local") == "koc":
-        return "koc-none"
+    if job.get("hrAdvertId") is not None:
+        return str(job["hrAdvertId"])
+    if (job.get("source") or "local") == "hr":
+        return "hr-none"
     return "local-" + quote((job.get("campaignTitle") or "").strip().lower() or "untitled", safe="-_.!~*'()")
 
 
 def job_keys(row: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": row["id"],
-        "kocAdvertId": row.get("koc_advert_id"),
+        "hrAdvertId": row.get("hr_advert_id"),
         "source": row.get("source"),
         "campaignTitle": row.get("campaign_title"),
     }

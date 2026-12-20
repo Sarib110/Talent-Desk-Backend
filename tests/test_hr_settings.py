@@ -1,10 +1,10 @@
 import pytest
 
-from talentdesk.koc_settings import UAT_APIGEE_BASE_URL, KocSettings
+from talentdesk.hr_settings import UAT_APIGEE_BASE_URL, HrSettings
 
 
 def test_everything_is_off_by_default():
-    s = KocSettings.from_env({})
+    s = HrSettings.from_env({})
     assert not s.source_enabled and not s.writeback_enabled
     assert not s.source_ready and not s.writeback_ready
     assert (s.bq_dataset, s.bq_location) == ("HRSilver", "me-central1")
@@ -14,19 +14,19 @@ def test_everything_is_off_by_default():
 
 
 def test_reads_its_own_variables():
-    s = KocSettings.from_env(
+    s = HrSettings.from_env(
         {
-            "KOC_SOURCE_ENABLED": "true",
-            "KOC_BQ_PROJECT": "own-project",
+            "HR_SOURCE_ENABLED": "true",
+            "HR_BQ_PROJECT": "own-project",
             "GOOGLE_CLOUD_PROJECT": "app-project",
-            "KOC_WRITEBACK_ENABLED": "1",
-            "KOC_APIGEE_API_KEY": " secret-key ",
-            "KOC_APIGEE_TIMEOUT_SECONDS": "30",
-            "KOC_MAX_BATCH_RECORDS": "20",
-            "KOC_SCREENER_ID": "screener@kockw.com",
-            "KOC_SYNC_ADVERT_ID": "3754644",
-            "KOC_SYNC_VACANCY_ID": "64664",
-            "KOC_SYNC_APPLICANT_STATUS": "Active Application",
+            "HR_WRITEBACK_ENABLED": "1",
+            "HR_APIGEE_API_KEY": " secret-key ",
+            "HR_APIGEE_TIMEOUT_SECONDS": "30",
+            "HR_MAX_BATCH_RECORDS": "20",
+            "HR_SCREENER_ID": "screener@example.com",
+            "HR_SYNC_ADVERT_ID": "3754644",
+            "HR_SYNC_VACANCY_ID": "64664",
+            "HR_SYNC_APPLICANT_STATUS": "Active Application",
         }
     )
     assert s.source_ready and s.writeback_ready
@@ -34,35 +34,35 @@ def test_reads_its_own_variables():
     assert s.apigee_api_key == "secret-key"
     assert s.apigee_timeout_seconds == 30.0
     assert s.max_batch_records == 20
-    assert s.screener_id == "screener@kockw.com"
+    assert s.screener_id == "screener@example.com"
     assert (s.sync_advert_id, s.sync_vacancy_id) == (3754644, 64664)
     assert s.sync_applicant_status == "Active Application"
 
 
 def test_project_falls_back_to_the_apps_own_project():
-    assert KocSettings.from_env({"GOOGLE_CLOUD_PROJECT": "app-project"}).bq_project == "app-project"
+    assert HrSettings.from_env({"GOOGLE_CLOUD_PROJECT": "app-project"}).bq_project == "app-project"
 
 
 def test_the_key_never_shows_in_repr():
-    s = KocSettings(writeback_enabled=True, apigee_api_key="secret-key")
+    s = HrSettings(writeback_enabled=True, apigee_api_key="secret-key")
     assert "secret-key" not in repr(s)
 
 
 def test_problems_name_what_is_missing():
-    s = KocSettings(source_enabled=True, writeback_enabled=True)
+    s = HrSettings(source_enabled=True, writeback_enabled=True)
     found = " ".join(s.problems())
     assert "BQ_PROJECT" in found and "APIGEE_API_KEY" in found and "SCREENER_ID" in found
     assert not s.source_ready and not s.writeback_ready
 
 
-def test_sending_needs_a_screener_and_kocs_lists():
+def test_sending_needs_a_screener_and_hrs_lists():
     ready = dict(
-        writeback_enabled=True, apigee_api_key="k", screener_id="s@kockw.com", source_enabled=True, bq_project="p"
+        writeback_enabled=True, apigee_api_key="k", screener_id="s@example.com", source_enabled=True, bq_project="p"
     )
-    assert KocSettings(**ready).writeback_ready
-    assert not KocSettings(**dict(ready, screener_id="")).writeback_ready
-    no_source = KocSettings(**dict(ready, source_enabled=False))
-    assert not no_source.writeback_ready and "KOC's lists" in " ".join(no_source.problems())
+    assert HrSettings(**ready).writeback_ready
+    assert not HrSettings(**dict(ready, screener_id="")).writeback_ready
+    no_source = HrSettings(**dict(ready, source_enabled=False))
+    assert not no_source.writeback_ready and "Oracle's lists" in " ".join(no_source.problems())
 
 
 @pytest.mark.parametrize(
@@ -77,9 +77,9 @@ def test_sending_needs_a_screener_and_kocs_lists():
 )
 def test_bad_values_are_refused(kwargs):
     with pytest.raises(ValueError):
-        KocSettings(**kwargs)
+        HrSettings(**kwargs)
 
 
 def test_a_bad_number_names_the_variable():
-    with pytest.raises(ValueError, match="KOC_SYNC_ADVERT_ID"):
-        KocSettings.from_env({"KOC_SYNC_ADVERT_ID": "abc"})
+    with pytest.raises(ValueError, match="HR_SYNC_ADVERT_ID"):
+        HrSettings.from_env({"HR_SYNC_ADVERT_ID": "abc"})

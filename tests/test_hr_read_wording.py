@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from talentdesk.adapters.outbound.koc import reader as r
+from talentdesk.adapters.outbound.hr import reader as r
 from talentdesk.adapters.outbound.postgres import local_hiring_store as store
 from talentdesk.domain.local_hiring import mapping as m
 from talentdesk.domain.local_hiring import wording as w
@@ -59,7 +59,7 @@ def test_an_older_summary_reads_in_the_current_wording():
         (None, (None, None)),
     ],
 )
-def test_kocs_job_name_splits_into_department_and_title(raw, parts):
+def test_hrs_job_name_splits_into_department_and_title(raw, parts):
     assert m.job_name_parts(raw) == parts
 
 
@@ -103,7 +103,7 @@ def test_reading_an_applicant_adds_the_arabic_the_day_and_the_form_rows():
         "rightFormFields": [],
         "specialization": "Not specified",
         "institution": "Kuwait University",
-        "kocState": {"applicantNumber": 77, "applicationDate": "2026-10-05"},
+        "hrState": {"applicantNumber": 77, "applicationDate": "2026-10-05"},
     }
     m.as_read(app)
     assert app["aiSummaryText"] == NEW_SUMMARY and app["aiSummaryTextAr"].startswith("مستورد من Oracle")
@@ -140,17 +140,17 @@ DECIDED_IN_ORACLE = {
 }
 
 
-def _koc_app(status, workflow):
+def _hr_app(status, workflow):
     return {
-        "source": "koc",
+        "source": "hr",
         "oracleSyncStatus": "Synced",
-        "kocRequest": {},
-        "kocState": {"applicantStatus": status, "workflow": workflow, "gpaWorkflow": {}},
+        "hrRequest": {},
+        "hrState": {"applicantStatus": status, "workflow": workflow, "gpaWorkflow": {}},
     }
 
 
 def test_a_status_decided_in_oracle_itself_names_its_steps_and_reason():
-    state = m.review_state(_koc_app("Unsuitable", DECIDED_IN_ORACLE))
+    state = m.review_state(_hr_app("Unsuitable", DECIDED_IN_ORACLE))
     assert state["stage"] == "done" and state["outcome"] == "Unsuitable" and state["verdict"] == "Unsuitable"
     assert state["screening"] == {
         "by": "TNAJAR",
@@ -163,7 +163,7 @@ def test_a_status_decided_in_oracle_itself_names_its_steps_and_reason():
 
 
 def test_a_status_the_last_request_did_not_set_names_no_steps():
-    state = m.review_state(_koc_app("Interview Passed", dict(DECIDED_IN_ORACLE, proposedValue="Suitable")))
+    state = m.review_state(_hr_app("Interview Passed", dict(DECIDED_IN_ORACLE, proposedValue="Suitable")))
     assert state["stage"] == "done" and state["outcome"] == "Interview Passed"
     assert state["review"] is None and state["screening"] is None and state["reason"] is None
 
@@ -190,13 +190,13 @@ class _StubBigQuery:
         ([], None),
     ],
 )
-def test_the_day_of_kocs_copy(rows, day):
+def test_the_day_of_hrs_copy(rows, day):
     bq = _StubBigQuery(rows)
-    assert asyncio.run(r.KocReader(bq).copy_date()) == day
+    assert asyncio.run(r.HrReader(bq).copy_date()) == day
     assert "MAX(CURR_SYS_DATE)" in bq.calls[0] and r.APPLICANTS in bq.calls[0]
 
 
-def test_a_kocs_job_keeps_its_department_title_and_period_days(monkeypatch):
+def test_a_hrs_job_keeps_its_department_title_and_period_days(monkeypatch):
     calls = []
 
     class _Cursor:
@@ -226,8 +226,8 @@ def test_a_kocs_job_keeps_its_department_title_and_period_days(monkeypatch):
     _, created = asyncio.run(store.upsert_job(spec, "owner"))
     assert created is False
     meta = json.loads(calls[1][1][10])
-    assert (meta["kocDepartment"], meta["kocJobTitle"]) == ("Production Operations", "Production Engineer")
-    assert (meta["kocOpensOn"], meta["kocClosesOn"]) == ("2026-11-04", "2026-12-18")
+    assert (meta["hrDepartment"], meta["hrJobTitle"]) == ("Production Operations", "Production Engineer")
+    assert (meta["hrOpensOn"], meta["hrClosesOn"]) == ("2026-11-04", "2026-12-18")
 
 
 def test_a_vacancy_that_requires_no_documents_says_so_instead_of_0_of_0():
@@ -238,8 +238,8 @@ def test_a_vacancy_that_requires_no_documents_says_so_instead_of_0_of_0():
     now = w.summary_now(old)
     assert now == (
         "Imported from Oracle. 1 of 1 requirements are confirmed by Oracle's data. "
-        "KOC's data requires no documents for this vacancy."
+        "Oracle's data requires no documents for this vacancy."
     )
     assert w.summary_now(now) == now
     assert w.summary_ar(now) == w.summary_ar(old)
-    assert w.summary_ar(now).endswith("لا تطلب بيانات KOC مستندات لهذه الوظيفة.")
+    assert w.summary_ar(now).endswith("لا تطلب بيانات Oracle مستندات لهذه الوظيفة.")

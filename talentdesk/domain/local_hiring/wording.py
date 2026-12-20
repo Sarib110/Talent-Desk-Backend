@@ -61,7 +61,7 @@ _SUMMARY = re.compile(
 _NO_DOCUMENTS = re.compile(
     r"Imported from Oracle\. (?:(?P<c>\d+) of (?P<n>\d+) requirements are confirmed by Oracle's data\."
     r"|(?P<none>The job lists no requirements, so the AI has not evaluated this applicant\.)) "
-    r"KOC's data requires no documents for this vacancy\."
+    r"Oracle's data requires no documents for this vacancy\."
 )
 
 
@@ -75,7 +75,7 @@ def summary_now(text: Optional[str]) -> Optional[str]:
         else f"{m['c']} of {m['n']} requirements are confirmed by Oracle's data."
     )
     if m["b"] == "0":
-        return f"Imported from Oracle. {checked} KOC's data requires no documents for this vacancy."
+        return f"Imported from Oracle. {checked} Oracle's data requires no documents for this vacancy."
     return (
         f"Imported from Oracle. {checked} {m['a']} of {m['b']} required documents are listed in Oracle; "
         "the AI has not checked their files yet."
@@ -93,7 +93,7 @@ def summary_ar(text: Optional[str]) -> Optional[str]:
         else f"{m['c']} من {m['n']} متطلبات مؤكدة من بيانات Oracle."
     )
     if m.re is _NO_DOCUMENTS or m["b"] == "0":
-        return f"مستورد من Oracle. {checked} لا تطلب بيانات KOC مستندات لهذه الوظيفة."
+        return f"مستورد من Oracle. {checked} لا تطلب بيانات Oracle مستندات لهذه الوظيفة."
     return (
         f"مستورد من Oracle. {checked} {m['a']} من {m['b']} مستندات مطلوبة مدرجة في Oracle؛ "
         "لم يفحص الذكاء الاصطناعي ملفاتها بعد."
@@ -111,6 +111,6 @@ def arabic(text: Optional[str]) -> Optional[str]:
     return None
 
 
-NO_DOCUMENT_LIST = "KOC's data holds no document list for this vacancy"
-NO_DOCUMENT_LIST_AR = "لا تتضمن بيانات KOC قائمة مستندات لهذه الوظيفة"
+NO_DOCUMENT_LIST = "Oracle's data holds no document list for this vacancy"
+NO_DOCUMENT_LIST_AR = "لا تتضمن بيانات Oracle قائمة مستندات لهذه الوظيفة"
 NOT_REQUIRED = "Not required for this job"

@@ -6,13 +6,13 @@ from datetime import date
 import httpx
 import pytest
 
-from talentdesk.adapters.outbound.koc import writeback as wb
+from talentdesk.adapters.outbound.hr import writeback as wb
 from talentdesk.domain.local_hiring import oracle
-from talentdesk.koc_settings import UAT_APIGEE_BASE_URL, KocSettings
+from talentdesk.hr_settings import UAT_APIGEE_BASE_URL, HrSettings
 
 KEY = "test-key-not-real"
-SETTINGS = KocSettings(writeback_enabled=True, apigee_api_key=KEY)
-SCREENER_ID = "screener@kockw.com"
+SETTINGS = HrSettings(writeback_enabled=True, apigee_api_key=KEY)
+SCREENER_ID = "screener@example.com"
 
 
 def _status(assignment=1001, vacancy=2001, **overrides):
@@ -170,7 +170,7 @@ def test_an_unknown_screener_refuses_the_whole_call():
             ],
         )
     )
-    result = _run(gateway.client().update_status("nobody@kockw.com", "S", [_status(), _status(1002)]))
+    result = _run(gateway.client().update_status("nobody@example.com", "S", [_status(), _status(1002)]))
     assert result.outcome == oracle.CALL_REFUSED
     assert result.message == "Unable to get login user details"
     assert {r.outcome for r in result.records} == {oracle.REFUSED}
@@ -181,7 +181,7 @@ def test_oracles_error_envelope_in_json():
         body={
             "Error": {
                 "ErrorCode": "6550",
-                "ErrorMessage": "ORA-06550: line 1, column 7:\nPLS-00201: identifier 'APPS.XXKOC_FAI_REC_SCR_HIR_PKG' must be declared\n",
+                "ErrorMessage": "ORA-06550: line 1, column 7:\nPLS-00201: identifier 'APPS.XXHR_FAI_REC_SCR_HIR_PKG' must be declared\n",
             }
         }
     )
@@ -193,9 +193,9 @@ def test_oracles_error_envelope_in_json():
 
 def test_oracles_error_envelope_in_xml():
     xml = (
-        '<?xml version="1.0" encoding="UTF-8"?><UpdateStatusResponse xmlns="http://xmlns.kockw.com/kockw/xsd/FAIRecruitment/srv0109/v1.0">'
+        '<?xml version="1.0" encoding="UTF-8"?><UpdateStatusResponse xmlns="http://xmlns.example.com/hrkw/xsd/FAIRecruitment/srv0109/v1.0">'
         "<Error><ErrorCode>6550</ErrorCode><ErrorMessage>ORA-06550: line 1, column 7:\nPLS-00201: identifier "
-        "'APPS.XXKOC_FAI_REC_SCR_HIR_PKG' must be declared</ErrorMessage></Error></UpdateStatusResponse>"
+        "'APPS.XXHR_FAI_REC_SCR_HIR_PKG' must be declared</ErrorMessage></Error></UpdateStatusResponse>"
     )
     result = _run(_Gateway(body=xml).client().update_status(SCREENER_ID, "S", [_status()]))
     assert result.outcome == oracle.CALL_ERROR and result.error_code == "6550"
@@ -298,7 +298,7 @@ def test_requests_breaking_the_rules_are_never_sent(operation, flag, records, pr
 
 
 def test_more_records_than_a_batch_allows_are_refused():
-    small = wb.ApigeeWriteback(KocSettings(apigee_api_key=KEY, max_batch_records=1))
+    small = wb.ApigeeWriteback(HrSettings(apigee_api_key=KEY, max_batch_records=1))
     with pytest.raises(oracle.WritebackValidationError, match="at most 1 records"):
         _run(small.update_status(SCREENER_ID, "S", [_status(), _status(1002)]))
 
@@ -317,5 +317,5 @@ def test_preview_shows_the_request_without_the_key():
 
 
 def test_the_client_needs_a_key():
-    with pytest.raises(ValueError, match="KOC_APIGEE_API_KEY"):
-        wb.ApigeeWriteback(KocSettings())
+    with pytest.raises(ValueError, match="HR_APIGEE_API_KEY"):
+        wb.ApigeeWriteback(HrSettings())

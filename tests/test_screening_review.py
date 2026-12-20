@@ -60,16 +60,16 @@ def test_the_status_names_the_users_own_oracle_user(monkeypatch):
         return None
 
     monkeypatch.setattr(routes.local_hiring_store, "latest_sync_run", latest_sync_run)
-    status = asyncio.run(routes.koc_status(USER))
+    status = asyncio.run(routes.hr_status(USER))
     assert status["oracleUser"] == "screener@example.com" and status["canReview"] is True
 
 
-def test_the_one_click_approve_refuses_applicants_from_koc(monkeypatch):
+def test_the_one_click_approve_refuses_applicants_from_hr(monkeypatch):
     async def get_applicant(job_id, applicant_id, owner_user_id=None):
-        return {"id": applicant_id, "source": "koc"}
+        return {"id": applicant_id, "source": "hr"}
 
     async def approve_applicant(*args, **kwargs):
-        pytest.fail("an applicant from KOC must never be approved in the app")
+        pytest.fail("an applicant from Oracle must never be approved in the app")
 
     monkeypatch.setattr(cv_router.database, "get_applicant", get_applicant)
     monkeypatch.setattr(cv_router.database, "approve_applicant", approve_applicant)
@@ -90,7 +90,7 @@ def test_the_export_shows_the_status_an_approval_made_oracle_apply():
         "parts": {"status": {"outcome": "accepted"}},
         "oracleBase": mapping.oracle_fingerprint(state),
     }
-    row = {"source": "koc", "oracle_sync_status": "Synced", "koc_state_json": state, "koc_request_json": request}
+    row = {"source": "hr", "oracle_sync_status": "Synced", "hr_state_json": state, "hr_request_json": request}
     assert db._export_oracle_status(row) == "Suitable"
-    assert db._export_oracle_status({**row, "koc_request_json": {}}) == "Active Application"
+    assert db._export_oracle_status({**row, "hr_request_json": {}}) == "Active Application"
     assert db._export_oracle_status({"source": "local"}) == "Not in Oracle"

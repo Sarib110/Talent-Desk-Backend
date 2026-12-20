@@ -13,13 +13,13 @@ from pydantic import BaseModel, Field
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser, get_current_user
 from talentdesk.application.local_hiring import decisions, team
 from talentdesk.application.local_hiring.sync import SyncError, SyncScope, run_sync
-from talentdesk.application.ports.koc import koc
+from talentdesk.application.ports.hr import hr
 from talentdesk.application.ports.persistence import database, local_hiring_store
 from talentdesk.config import OWNER_ID
 from talentdesk.domain.local_hiring import mapping
 from talentdesk.domain.local_hiring.oracle import LOCK_SECONDS
 from talentdesk.domain.local_hiring.sync import SYNC_DONE, SYNC_FAILED
-from talentdesk.koc_settings import KocSettings
+from talentdesk.hr_settings import HrSettings
 
 logger = logging.getLogger("talentdesk.adapters.inbound.http.local_hiring_routes")
 
@@ -30,20 +30,20 @@ _LOOKUPS_TTL_SECONDS = 600
 _lookups_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
 
-def _source_settings() -> KocSettings:
-    settings = KocSettings.from_env()
+def _source_settings() -> HrSettings:
+    settings = HrSettings.from_env()
     if not settings.source_enabled:
-        raise HTTPException(status_code=503, detail="Reading KOC data is switched off (KOC_SOURCE_ENABLED)")
+        raise HTTPException(status_code=503, detail="Reading Oracle data is switched off (HR_SOURCE_ENABLED)")
     if not settings.source_ready:
-        raise HTTPException(status_code=503, detail="; ".join(settings.problems()) or "KOC data is not configured")
+        raise HTTPException(status_code=503, detail="; ".join(settings.problems()) or "Oracle data is not configured")
     return settings
 
 
-def _writeback_settings() -> KocSettings:
-    settings = KocSettings.from_env()
+def _writeback_settings() -> HrSettings:
+    settings = HrSettings.from_env()
     if not settings.writeback_enabled:
         raise HTTPException(
-            status_code=503, detail="Sending decisions to Oracle is switched off (KOC_WRITEBACK_ENABLED)"
+            status_code=503, detail="Sending decisions to Oracle is switched off (HR_WRITEBACK_ENABLED)"
         )
     if not settings.writeback_ready:
         raise HTTPException(
@@ -52,30 +52,30 @@ def _writeback_settings() -> KocSettings:
     return settings
 
 
-def _reader(settings: KocSettings) -> Any:
-    return koc.reader_for(settings)
+def _reader(settings: HrSettings) -> Any:
+    return hr.reader_for(settings)
 
 
-def _writeback_client(settings: KocSettings) -> Any:
-    return koc.writeback_for(settings)
+def _writeback_client(settings: HrSettings) -> Any:
+    return hr.writeback_for(settings)
 
 
-async def _lookups(settings: KocSettings) -> Dict[str, Any]:
+async def _lookups(settings: HrSettings) -> Dict[str, Any]:
     cache_key = f"{settings.bq_project}.{settings.bq_dataset}"
     cached = _lookups_cache.get(cache_key)
     if cached and time.monotonic() - cached[0] < _LOOKUPS_TTL_SECONDS:
         return cached[1]
     try:
         lookups = await _reader(settings).lookups()
-    except koc.SourceError as exc:
-        raise HTTPException(status_code=502, detail=f"KOC's lists could not be read: {exc}") from exc
+    except hr.SourceError as exc:
+        raise HTTPException(status_code=502, detail=f"Oracle's lists could not be read: {exc}") from exc
     _lookups_cache[cache_key] = (time.monotonic(), lookups)
     return lookups
 
 
 @router.get("/oracle/status")
-async def koc_status(user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
-    s = KocSettings.from_env()
+async def hr_status(user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
+    s = HrSettings.from_env()
     return {
         "sourceEnabled": s.source_enabled,
         "sourceReady": s.source_ready,
@@ -94,7 +94,7 @@ async def koc_status(user: AuthenticatedUser = Depends(get_current_user)) -> Dic
 
 
 @router.get("/oracle/lookups")
-async def koc_lookups(user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
+async def hr_lookups(user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
     return await _lookups(_source_settings())
 
 
@@ -109,17 +109,17 @@ class SyncRequest(BaseModel):
 _sync_tasks: Set["asyncio.Task[None]"] = set()
 
 
-async def _sync_in_background(run_id: str, settings: KocSettings, scope: SyncScope, include_files: bool) -> None:
+async def _sync_in_background(run_id: str, settings: HrSettings, scope: SyncScope, include_files: bool) -> None:
     async def progress(report: Any) -> None:
         await local_hiring_store.sync_progress(run_id, report.to_json())
 
     try:
         report = await run_sync(_reader(settings), scope, OWNER_ID, include_files=include_files, progress=progress)
-    except (SyncError, koc.SourceError) as exc:
+    except (SyncError, hr.SourceError) as exc:
         await local_hiring_store.finish_sync_run(run_id, SYNC_FAILED, error=str(exc))
         return
     except Exception:  # noqa: BLE001 - the page shows the sync failed; the log has the cause
-        logger.exception("koc.sync background run %s failed", run_id)
+        logger.exception("hr.sync background run %s failed", run_id)
         await local_hiring_store.finish_sync_run(run_id, SYNC_FAILED, error="The sync stopped on an unexpected error")
         return
     try:
@@ -127,12 +127,12 @@ async def _sync_in_background(run_id: str, settings: KocSettings, scope: SyncSco
 
         await onboarding.sync_from_approvals(OWNER_ID)
     except Exception:  # noqa: BLE001 - the lists do it again on their next load
-        logger.exception("koc.sync onboarding refresh after %s failed", run_id)
+        logger.exception("hr.sync onboarding refresh after %s failed", run_id)
     await local_hiring_store.finish_sync_run(run_id, SYNC_DONE, report=report.to_json())
 
 
 @router.post("/oracle/sync")
-async def koc_sync(
+async def hr_sync(
     req: Optional[SyncRequest] = None,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> Dict[str, Any]:
@@ -160,13 +160,13 @@ async def koc_sync(
         report = await run_sync(_reader(settings), scope, OWNER_ID, include_files=req.includeFiles)
     except SyncError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except koc.SourceError as exc:
+    except hr.SourceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return report.to_json()
 
 
 @router.get("/oracle/sync/latest")
-async def koc_latest_sync(user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
+async def hr_latest_sync(user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
     return {"sync": await local_hiring_store.latest_sync_run(OWNER_ID)}
 
 
@@ -199,7 +199,7 @@ async def check_oracle_documents(
         raw = await asyncio.to_thread(storage.download_bytes, attachment["fileUri"])
         if not raw:
             logger.warning(
-                "koc.check_documents file unavailable job=%s applicant=%s doc=%s",
+                "hr.check_documents file unavailable job=%s applicant=%s doc=%s",
                 job_id,
                 applicant_id,
                 attachment["id"],
@@ -365,7 +365,7 @@ async def reviewer_review(
     if body.preview:
         applicant = await _applicant(job_id, applicant_id)
         plan = _plan(build, applicant, await local_hiring_store.request_history(applicant_id))
-        return decisions.preview(plan, KocSettings.from_env(), reviewer)
+        return decisions.preview(plan, HrSettings.from_env(), reviewer)
     return await _submit(job_id, applicant_id, build, user)
 
 
@@ -408,7 +408,7 @@ async def oracle_requests(
     return {
         "applicantId": applicant_id,
         "badge": applicant.get("oracleSyncStatus"),
-        "latest": applicant.get("kocRequest") or None,
+        "latest": applicant.get("hrRequest") or None,
         "requests": [decisions.history_entry(r, now=now, stale_after_seconds=LOCK_SECONDS) for r in rows],
     }
 

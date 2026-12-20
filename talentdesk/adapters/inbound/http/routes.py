@@ -815,8 +815,8 @@ async def get_local_hiring_applicant(
     app = await database.get_applicant(job_id, applicant_id, owner_user_id=uid)
     if not app:
         raise HTTPException(status_code=404, detail="Applicant not found")
-    if job.get("source") == "koc":
-        major = ((app.get("kocState") or {}).get("gpa") or {}).get("qualificationMajor")
+    if job.get("source") == "hr":
+        major = ((app.get("hrState") or {}).get("gpa") or {}).get("qualificationMajor")
         app["specializations"] = specializations.for_applicant(
             await local_hiring_store.job_specializations(job_id), major
         )
@@ -831,8 +831,8 @@ _APPLICANT_PAGE_JOB_KEYS = (
     "subtitle",
     "titleAr",
     "source",
-    "kocAdvertId",
-    "kocVacancyId",
+    "hrAdvertId",
+    "hrVacancyId",
     "department",
     "applicationPeriod",
     "applicationPeriodAr",
@@ -1033,7 +1033,7 @@ async def approve_local_hiring_applicant(
     current = await database.get_applicant(job_id, applicant_id, owner_user_id=_uid(user))
     if not current:
         raise HTTPException(status_code=404, detail="Applicant not found")
-    if current.get("source") == "koc":
+    if current.get("source") == "hr":
         raise HTTPException(status_code=409, detail=SCREENER_PANEL_ONLY)
     updated = await database.approve_applicant(job_id, applicant_id, owner_user_id=_uid(user))
     if not updated:

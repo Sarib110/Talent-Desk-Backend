@@ -5,11 +5,11 @@ from datetime import date, datetime, timezone
 import httpx
 import pytest
 
-from talentdesk.adapters.outbound.koc.writeback import ApigeeWriteback
+from talentdesk.adapters.outbound.hr.writeback import ApigeeWriteback
 from talentdesk.adapters.outbound.postgres import local_hiring_store as store
 from talentdesk.application.local_hiring import decisions as d
 from talentdesk.domain.local_hiring.oracle import ACCEPTED, NOT_SENT, REFUSED, UNKNOWN
-from talentdesk.koc_settings import KocSettings
+from talentdesk.hr_settings import HrSettings
 
 TODAY = date(2026, 12, 3)
 NOW = datetime(2026, 12, 3, 11, 5, tzinfo=timezone.utc)
@@ -47,15 +47,15 @@ GPA = {
 def _applicant(**overrides):
     app = {
         "id": "app-1",
-        "source": "koc",
-        "kocAssignmentId": 1001,
-        "kocVacancyId": 64664,
-        "kocPersonId": 2001,
+        "source": "hr",
+        "hrAssignmentId": 1001,
+        "hrVacancyId": 64664,
+        "hrPersonId": 2001,
         "aiMatchPercent": 67,
         "extractedDocsData": {},
         "oracleSyncStatus": "Synced",
-        "kocRequest": {},
-        "kocState": {
+        "hrRequest": {},
+        "hrState": {
             "applicantStatus": "Active Application",
             "workflow": {
                 "status": None,
@@ -85,8 +85,8 @@ def _applicant(**overrides):
 def _read(gpa="3.45 / 4.00", institution="Kuwait University", specialization="Computer Science"):
     return {
         "__hardcodedChecks": [],
-        "koc-civil_id": {"extractedFields": {"gpa": "", "fullName": "x"}},
-        "koc-transcript": {
+        "hr-civil_id": {"extractedFields": {"gpa": "", "fullName": "x"}},
+        "hr-transcript": {
             "extractedFields": {"gpa": gpa, "institution": institution, "specialization": specialization}
         },
     }
@@ -111,11 +111,11 @@ def _waiting(applicant, proposed="Suitable", by="screener@example.com", **reques
         "outcome": ACCEPTED,
         "by": by,
         "parts": {"status": {"outcome": ACCEPTED}},
-        "oracleBase": d.mapping.oracle_fingerprint(applicant["kocState"]),
+        "oracleBase": d.mapping.oracle_fingerprint(applicant["hrState"]),
         "decision": decision,
         **request,
     }
-    return dict(applicant, oracleSyncStatus="Pending", kocRequest=stored)
+    return dict(applicant, oracleSyncStatus="Pending", hrRequest=stored)
 
 
 STATUS_SENT = {
@@ -142,7 +142,7 @@ GPA_SENT = {
 }
 
 
-def test_status_and_reason_take_kocs_own_spelling():
+def test_status_and_reason_take_hrs_own_spelling():
     assert d.check_status("suitable", None, LOOKUPS) == ("Suitable", None)
     assert d.check_status(" UNSUITABLE ", "non  kuwaiti applicant", LOOKUPS) == ("Unsuitable", "Non Kuwaiti applicant")
 
@@ -150,7 +150,7 @@ def test_status_and_reason_take_kocs_own_spelling():
 @pytest.mark.parametrize(
     "status, reason, problem",
     [
-        ("Approved", None, "not one of KOC's statuses"),
+        ("Approved", None, "not one of Oracle's statuses"),
         ("Unsuitable", None, "needs a reason"),
         ("Unsuitable", "Too tall", "needs a reason"),
         ("Suitable", "Age above 60", "only with Unsuitable"),
@@ -161,7 +161,7 @@ def test_status_rules(status, reason, problem):
         d.check_status(status, reason, LOOKUPS)
 
 
-def test_gpa_details_take_kocs_spelling():
+def test_gpa_details_take_hrs_spelling():
     values = d.check_gpa(d.gpa_values(dict(GPA, qualificationType="0a - read and write")), LOOKUPS, today=TODAY)
     assert (values.grad_country, values.university) == ("Kuwait", "Kuwait University")
     assert values.qualification_type == " 0A - Read and Write"
@@ -171,15 +171,15 @@ def test_gpa_details_take_kocs_spelling():
 @pytest.mark.parametrize(
     "change, problem",
     [
-        ({"university": "Missouri University of Science and Technology"}, "not in KOC's university list for Kuwait"),
+        ({"university": "Missouri University of Science and Technology"}, "not in Oracle's university list for Kuwait"),
         ({"gradCountry": "Egypt"}, "has no university in Egypt"),
-        ({"gradCountry": "Atlantis"}, "not in KOC's country list"),
-        ({"qualificationMajor": "BUSINESS ADMINISTRATION"}, "not in KOC's list for ENGINEERING"),
+        ({"gradCountry": "Atlantis"}, "not in Oracle's country list"),
+        ({"qualificationMajor": "BUSINESS ADMINISTRATION"}, "not in Oracle's list for ENGINEERING"),
         ({"qualificationType": "Degree in Magic"}, "qualificationType"),
         ({"graduationDate": "2027-06-15"}, "in the future"),
     ],
 )
-def test_gpa_details_outside_kocs_lists_are_refused(change, problem):
+def test_gpa_details_outside_hrs_lists_are_refused(change, problem):
     with pytest.raises(d.DecisionRefused, match=problem):
         d.check_gpa(d.gpa_values(dict(GPA, **change)), LOOKUPS, today=TODAY)
 
@@ -204,7 +204,7 @@ def test_the_draft_prefers_what_the_documents_say():
     assert draft["readFromDocuments"] and draft["missing"] == []
 
 
-def test_the_draft_keeps_oracles_values_where_the_documents_name_nothing_in_kocs_lists():
+def test_the_draft_keeps_oracles_values_where_the_documents_name_nothing_in_hrs_lists():
     draft = d.gpa_draft(
         _applicant(extractedDocsData=_read(institution="Unknown College", specialization="Poetry")), LOOKUPS
     )
@@ -252,7 +252,7 @@ def test_the_first_decision_sends_the_status_and_the_gpa():
         ),
         (
             _applicant(
-                extractedDocsData=_read(), kocState={**_applicant()["kocState"], "gpaWorkflow": {"status": "Pending"}}
+                extractedDocsData=_read(), hrState={**_applicant()["hrState"], "gpaWorkflow": {"status": "Pending"}}
             ),
             d.Decision("Suitable"),
             [],
@@ -329,8 +329,8 @@ def test_the_screener_can_send_the_gpa_they_confirmed():
 @pytest.mark.parametrize(
     "applicant, decision, problem",
     [
-        (_applicant(source="local"), d.Decision("Suitable"), "Only applicants brought in from KOC"),
-        (_applicant(kocPersonId=None), d.Decision("Suitable"), "no KOC assignment"),
+        (_applicant(source="local"), d.Decision("Suitable"), "Only applicants brought in from Oracle"),
+        (_applicant(hrPersonId=None), d.Decision("Suitable"), "no Oracle assignment"),
         (_applicant(), d.Decision("Suitable", comment="ممتاز"), "English"),
         (_applicant(), d.Decision("Suitable", comment="x" * 2001), "longer than"),
     ],
@@ -361,9 +361,9 @@ def test_a_review_without_a_gpa_request_says_nothing_of_the_gpa():
 
 
 def test_the_review_of_a_request_made_in_oracle_itself():
-    state = _applicant()["kocState"]
+    state = _applicant()["hrState"]
     applicant = _applicant(
-        kocState={
+        hrState={
             **state,
             "workflow": {
                 **state["workflow"],
@@ -446,7 +446,7 @@ def test_the_badge_says_where_the_request_stands(plan, status, gpa, badge, words
     assert got == badge and words in note
 
 
-SETTINGS = KocSettings(
+SETTINGS = HrSettings(
     writeback_enabled=True,
     apigee_api_key="test-key",
     screener_id="screener@example.com",
@@ -485,7 +485,7 @@ class FakeStore:
 
     async def save_request_state(self, job_id, applicant_id, *, badge, time_label, state, status_fields=None):
         self.saved = {"badge": badge, "time_label": time_label, "state": state, "status_fields": status_fields}
-        updated = dict(self.applicant, kocRequest=state)
+        updated = dict(self.applicant, hrRequest=state)
         if badge:
             updated.update(oracleSyncStatus=badge, oracleSyncTime=time_label)
         return updated
@@ -642,7 +642,7 @@ def test_a_confirmed_review_is_synced():
     assert result["badge"] == "Synced" and fake.saved["time_label"] == "Approved in Oracle · Dec 03, 14:05"
     inner = json.loads(seen[0][1]["UpdateStatusInput"])
     assert inner["screenerReviewerFlag"] == "R" and inner["screenerId"] == "reviewer@example.com"
-    assert fake.saved["state"]["decision"] == applicant["kocRequest"]["decision"]
+    assert fake.saved["state"]["decision"] == applicant["hrRequest"]["decision"]
     assert (
         fake.saved["state"]["review"]["action"] == "A" and fake.saved["state"]["review"]["by"] == "reviewer@example.com"
     )
@@ -663,9 +663,9 @@ def test_the_screener_cannot_review_their_own_verdict():
         with pytest.raises(d.NotYourReview):
             _review(fake, client, "A", reviewer=me)
         assert seen == [] and not fake.claimed
-    state = _applicant()["kocState"]
+    state = _applicant()["hrState"]
     in_oracle = _applicant(
-        kocState={
+        hrState={
             **state,
             "workflow": {
                 **state["workflow"],
@@ -687,11 +687,11 @@ def test_the_first_review_counts():
     ]
     fake = FakeStore(_waiting(_applicant()), history)
     _review(fake, _gateway((200, _status_reply()))[0], "A")
-    state = _applicant()["kocState"]
+    state = _applicant()["hrState"]
     second = dict(
         fake.applicant,
-        kocRequest=fake.saved["state"],
-        kocState={
+        hrRequest=fake.saved["state"],
+        hrState={
             **state,
             "workflow": {
                 **state["workflow"],
@@ -701,7 +701,7 @@ def test_the_first_review_counts():
             },
         },
     )
-    second["kocRequest"]["oracleBase"] = d.mapping.oracle_fingerprint(second["kocState"])
+    second["hrRequest"]["oracleBase"] = d.mapping.oracle_fingerprint(second["hrState"])
     with pytest.raises(d.NothingToReview, match="already approved by reviewer@example.com"):
         d.plan_review(second, d.Review("SB"), [], today=TODAY, reviewer="third@example.com")
 
@@ -711,10 +711,10 @@ def test_a_new_verdict_waits_until_the_last_one_is_reviewed():
         d.plan_decision(
             _waiting(_applicant()), d.Decision("Unsuitable", "Non Kuwaiti applicant"), LOOKUPS, [], today=TODAY
         )
-    past = _applicant(kocState={**_applicant()["kocState"], "applicantStatus": "Not Selected"})
+    past = _applicant(hrState={**_applicant()["hrState"], "applicantStatus": "Not Selected"})
     with pytest.raises(d.NotScreenable, match="Not Selected"):
         d.plan_decision(past, d.Decision("Suitable"), LOOKUPS, [], today=TODAY)
-    more_info = _applicant(kocState={**_applicant()["kocState"], "applicantStatus": "Correct Personal Data"})
+    more_info = _applicant(hrState={**_applicant()["hrState"], "applicantStatus": "Correct Personal Data"})
     assert d.plan_decision(more_info, d.Decision("Suitable"), LOOKUPS, [], today=TODAY).calls
 
 
@@ -748,8 +748,8 @@ def test_the_history_shows_a_call_that_never_got_its_answer_as_unknown():
     assert fresh["outcome"] == "sending"
 
 
-def test_a_sync_keeps_the_badge_until_kocs_copy_moves_on():
-    state = _applicant()["kocState"]
+def test_a_sync_keeps_the_badge_until_hrs_copy_moves_on():
+    state = _applicant()["hrState"]
     fingerprint = d.mapping.oracle_fingerprint(state)
     waiting = store.sync_fields(False, {"oracleBase": fingerprint}, state)
     assert store._BADGE_SQL not in waiting and store._DECISION_FIELDS_SQL in waiting

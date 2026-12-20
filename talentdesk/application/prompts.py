@@ -55,7 +55,7 @@ Supported action_types:
 - "highlight_section": { "section_id": "personal | experience | education | skills", "field_key": "optional" }
 - "navigate": { "route": "/..." }
 
-APPLICANTS FROM KOC'S ORACLE (applicants with "source": "koc" in LIVE DATA):
+APPLICANTS FROM Oracle'S ORACLE (applicants with "source": "hr" in LIVE DATA):
 - They are screened and reviewed from the panel on the applicant's page, each step with a comment, under the email
   of the person logged in. A screener sends the screening verdict (Suitable, Unsuitable with a reason, or More
   information needed); another person reviews it: Approve (the status in Oracle changes; an approved Unsuitable is
@@ -356,7 +356,7 @@ Return valid JSON ONLY (no markdown fences) with this exact schema:
 }}
 """
 
-GENERAL_HIRING_EXTRACTION_PROMPT = """You are KOC External Recruitment's CV reader. You get the OCR text of ONE candidate's
+GENERAL_HIRING_EXTRACTION_PROMPT = """You are Oracle External Recruitment's CV reader. You get the OCR text of ONE candidate's
 documents (with [PAGE N] markers): their CV, and often scanned attachments in the same file (passport, degree
 certificates, experience letters). Read only what the documents state; never guess, estimate or invent. Today is
 {today}.

@@ -6,17 +6,16 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from talentdesk.config import COMPANY_NAME, COMPANY_NAME_AR
 from talentdesk.domain.local_hiring import richtext, wording
 
 SOURCE = "oracle"
-COMPANY_EN = "Kuwait Oil Company"
-COMPANY_AR = "شركة نفط الكويت"
-NO_ADVERT_EN = "No advert in KOC"
-NO_ADVERT_AR = "بدون إعلان في KOC"
+NO_ADVERT_EN = "No advert in Oracle"
+NO_ADVERT_AR = "بدون إعلان في Oracle"
 NOT_IN_ORACLE = "Not in Oracle"
 
 KUWAIT = timezone(timedelta(hours=3), "Asia/Kuwait")
-"""KOC's users and Oracle's dates are on Kuwait time (UTC+3 all year, no daylight saving)."""
+"""Oracle's users and Oracle's dates are on Kuwait time (UTC+3 all year, no daylight saving)."""
 
 
 def kuwait_label(moment: datetime) -> str:
@@ -60,7 +59,7 @@ DOCUMENT_TYPES: Tuple[Tuple[str, str, str, str, str], ...] = (
     ),
     ("OTHER_DOCUMENT_TYPE", "other", "Other Documents", "وثائق أخرى", "other document type"),
 )
-_DOCTYPE_BY_KOC_TYPE = {koc_type: doc_type for (_, doc_type, _, _, koc_type) in DOCUMENT_TYPES}
+_DOCTYPE_BY_HR_TYPE = {hr_type: doc_type for (_, doc_type, _, _, hr_type) in DOCUMENT_TYPES}
 
 _ARABIC = re.compile(r"[؀-ۿ]")
 _NON_DIGITS = re.compile(r"\D")
@@ -134,9 +133,9 @@ def split_bilingual(document_type: Optional[str]) -> Tuple[str, str]:
     return " ".join(english.split()), " ".join(arabic.split())
 
 
-def koc_document_doctype(document_type: Optional[str]) -> Optional[str]:
+def hr_document_doctype(document_type: Optional[str]) -> Optional[str]:
     english, _ = split_bilingual(document_type)
-    return _DOCTYPE_BY_KOC_TYPE.get(" ".join(english.lower().split()))
+    return _DOCTYPE_BY_HR_TYPE.get(" ".join(english.lower().split()))
 
 
 def birth_date_from_civil_id(civil_id: Any) -> Optional[date]:
@@ -162,7 +161,7 @@ def _requirement(req_id: str, category: str, label: str, label_ar: str, threshol
         "label": label,
         "labelAr": label_ar,
         "category": category,
-        "rule": f"{req_id.replace('koc-', '').replace('-', '_')}: {threshold}",
+        "rule": f"{req_id.replace('hr-', '').replace('-', '_')}: {threshold}",
         "ruleAr": label_ar,
         "threshold": threshold,
         "required": True,
@@ -175,25 +174,25 @@ def requirements_from_vacancy(vacancy: Mapping[str, Any]) -> List[Dict[str, Any]
     min_gpa = _decimal(vacancy.get("MINIMUM_GPA"))
     if min_gpa is not None and min_gpa > 0:
         g = _plain(min_gpa)
-        found.append(_requirement("koc-min-gpa", "gpa", f"Minimum GPA {g}", f"الحد الأدنى للمعدل التراكمي {g}", g))
+        found.append(_requirement("hr-min-gpa", "gpa", f"Minimum GPA {g}", f"الحد الأدنى للمعدل التراكمي {g}", g))
     max_age = _decimal(vacancy.get("MAXIMUM_AGE"))
     if max_age is not None and max_age > 0:
         a = _plain(max_age)
         found.append(
-            _requirement("koc-max-age", "age", f"Age must not exceed {a} years", f"ألا يزيد العمر عن {a} سنة", a)
+            _requirement("hr-max-age", "age", f"Age must not exceed {a} years", f"ألا يزيد العمر عن {a} سنة", a)
         )
     nationality = _text(vacancy.get("NATIONALITY"))
     if nationality:
         found.append(
             _requirement(
-                "koc-nationality", "nationality", f"Nationality: {nationality}", f"الجنسية: {nationality}", nationality
+                "hr-nationality", "nationality", f"Nationality: {nationality}", f"الجنسية: {nationality}", nationality
             )
         )
     qualification = _text(vacancy.get("MINIMUM_QUALIFICATION"))
     if qualification:
         found.append(
             _requirement(
-                "koc-min-qualification",
+                "hr-min-qualification",
                 "education",
                 f"Minimum qualification: {qualification}",
                 f"الحد الأدنى للمؤهل: {qualification}",
@@ -203,14 +202,14 @@ def requirements_from_vacancy(vacancy: Mapping[str, Any]) -> List[Dict[str, Any]
     major = _text(vacancy.get("REQUIRED_EDUCATION_MAJOR1"))
     if major:
         found.append(
-            _requirement("koc-major", "education", f"Required major: {major}", f"التخصص المطلوب: {major}", major)
+            _requirement("hr-major", "education", f"Required major: {major}", f"التخصص المطلوب: {major}", major)
         )
     years = _decimal(vacancy.get("NUMBER_OF_YEARS_OF_EXP"))
     if years is not None and years > 0:
         y = _plain(years)
         found.append(
             _requirement(
-                "koc-experience",
+                "hr-experience",
                 "experience",
                 f"At least {y} years of experience",
                 f"خبرة لا تقل عن {y} سنوات",
@@ -229,7 +228,7 @@ def documents_from_vacancy(vacancy: Mapping[str, Any]) -> List[Dict[str, Any]]:
         required = flag == "required"
         slots.append(
             {
-                "id": f"koc-{doc_type}",
+                "id": f"hr-{doc_type}",
                 "title": title,
                 "titleAr": title_ar,
                 "docType": doc_type,
@@ -311,9 +310,9 @@ def job_from_vacancy(advert: Mapping[str, Any], vacancy: Mapping[str, Any]) -> D
         "titleAr": title_ar,
         "campaignTitle": advert_name,
         "campaignTitleAr": advert_name_ar,
-        "companyName": COMPANY_EN,
-        "companyNameAr": COMPANY_AR,
-        "referenceCode": f"KOC {advert_id}/{vacancy_id}" if advert_id else f"KOC {vacancy_id}",
+        "companyName": COMPANY_NAME,
+        "companyNameAr": COMPANY_NAME_AR,
+        "referenceCode": f"Oracle {advert_id}/{vacancy_id}" if advert_id else f"Oracle {vacancy_id}",
         "applicationPeriod": period,
         "applicationPeriodAr": period_ar,
         "requirementTags": tags,
@@ -322,15 +321,15 @@ def job_from_vacancy(advert: Mapping[str, Any], vacancy: Mapping[str, Any]) -> D
         "requiredDocuments": documents_from_vacancy(vacancy),
         "extractedSummary": summary,
         "extractedSummaryAr": summary,
-        "kocAdvertId": advert_id,
-        "kocVacancyId": vacancy_id,
-        "kocLastUpdate": _text(vacancy.get("LAST_UPDATE_DATE")) or None,
-        "kocDescription": description or None,
-        "kocDepartment": department,
-        "kocJobTitle": oracle_job,
-        "kocOpensOn": start.isoformat() if start else None,
-        "kocClosesOn": end.isoformat() if end else None,
-        "kocFacts": {
+        "hrAdvertId": advert_id,
+        "hrVacancyId": vacancy_id,
+        "hrLastUpdate": _text(vacancy.get("LAST_UPDATE_DATE")) or None,
+        "hrDescription": description or None,
+        "hrDepartment": department,
+        "hrJobTitle": oracle_job,
+        "hrOpensOn": start.isoformat() if start else None,
+        "hrClosesOn": end.isoformat() if end else None,
+        "hrFacts": {
             "grade": grade or None,
             "candidateType": candidate_type or None,
             "candidateTypeAr": CANDIDATE_TYPES_AR.get(candidate_type.lower(), candidate_type) or None,
@@ -378,7 +377,7 @@ def oracle_note(applicant: Mapping[str, Any]) -> Optional[str]:
 
 APPROVED_STATUSES = ("Suitable", "Rec Suitable On Interview", "Interview Passed", "Rec Medical Fit", "Accepted")
 """Oracle's applicant statuses of an application the screener found Suitable that is still going ahead: Suitable
-itself, the interview and medical results after it, and the accepted offer. KOC's other statuses come before the
+itself, the interview and medical results after it, and the accepted offer. Oracle's other statuses come before the
 screener's decision (Active Application, the English and technical tests) or end the application (Unsuitable, Not
 Selected, Offer Rejected/Declined, Withdrawn, Terminate Application, Blacklisted Applicant, ...)."""
 
@@ -386,13 +385,13 @@ _APPROVED = frozenset(s.lower() for s in APPROVED_STATUSES)
 
 
 def applicant_oracle_state(app: Mapping[str, Any]) -> Dict[str, Any]:
-    if app.get("source") != "koc":
+    if app.get("source") != "hr":
         return {}
-    state = app.get("kocState") or {}
-    request = app.get("kocRequest") or {}
+    state = app.get("hrState") or {}
+    request = app.get("hrRequest") or {}
     note = request.get("note") if agent_request_is_current(app) else ((state.get("workflow") or {}).get("note"))
     out: Dict[str, Any] = {
-        "source": "koc",
+        "source": "hr",
         "oracleSyncTime": app.get("oracleSyncTime"),
         "oracleNote": note,
         "oracleApplicantStatus": state.get("applicantStatus"),
@@ -419,9 +418,9 @@ def applicant_oracle_state(app: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def agent_request_is_current(app: Mapping[str, Any]) -> bool:
-    request = app.get("kocRequest") or {}
+    request = app.get("hrRequest") or {}
     base = request.get("oracleBase")
-    return bool(base) and base == oracle_fingerprint(app.get("kocState") or {})
+    return bool(base) and base == oracle_fingerprint(app.get("hrState") or {})
 
 
 DECISION_NONE = "none"
@@ -436,10 +435,10 @@ _REQUEST_DECISIONS = {"refused": DECISION_REFUSED, "unknown": DECISION_NO_ANSWER
 
 
 def oracle_decision(app: Mapping[str, Any]) -> Optional[str]:
-    if app.get("source") != "koc":
+    if app.get("source") != "hr":
         return None
     if agent_request_is_current(app):
-        request = app.get("kocRequest") or {}
+        request = app.get("hrRequest") or {}
         if app.get("oracleSyncStatus") == "Pending":
             return DECISION_WAITING
         parts = request.get("parts") or {}
@@ -453,7 +452,7 @@ def oracle_decision(app: Mapping[str, Any]) -> Optional[str]:
             if outcome in _REQUEST_DECISIONS:
                 return _REQUEST_DECISIONS[outcome]
         return _REQUEST_DECISIONS.get(request.get("outcome") or "", DECISION_NONE)
-    workflow = (app.get("kocState") or {}).get("workflow") or {}
+    workflow = (app.get("hrState") or {}).get("workflow") or {}
     if workflow.get("current") is False:
         return DECISION_NONE
     status = _text(workflow.get("status")).lower()
@@ -475,7 +474,7 @@ STAGE_DONE = "done"
 STAGE_VERSION = 1
 
 SCREENING_STATUSES = ("active application", "awaiting department response")
-"""Oracle's applicant statuses still waiting for screening. KOC's data (7 Dec 2026) has about 530 of its 47,600
+"""Oracle's applicant statuses still waiting for screening. Oracle's data (7 Dec 2026) has about 530 of its 47,600
 applications at Active Application; every other status comes after screening (Suitable and the tests, interview,
 medical and offer after it) or ends the application (Unsuitable, Not Selected, Withdrawn, ...)."""
 
@@ -516,15 +515,15 @@ def _part_problem(request: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def review_state(app: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    if app.get("source") != "koc":
+    if app.get("source") != "hr":
         return None
-    koc = app.get("kocState") or {}
-    workflow = koc.get("workflow") or {}
-    request = app.get("kocRequest") or {}
+    hr = app.get("hrState") or {}
+    workflow = hr.get("workflow") or {}
+    request = app.get("hrRequest") or {}
     decision = request.get("decision") or {}
     review = request.get("review") or {}
     sent_back = request.get("sentBack") or {}
-    oracle_status = _text(koc.get("applicantStatus"))
+    oracle_status = _text(hr.get("applicantStatus"))
     out: Dict[str, Any] = {
         "stage": STAGE_SCREENING,
         "verdict": None,
@@ -632,11 +631,11 @@ def stage_columns(app: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     return state["stage"], (_text(screener).lower() or None)
 
 
-def oracle_fingerprint(koc_state: Mapping[str, Any]) -> str:
-    workflow = koc_state.get("workflow") or {}
-    gpa = koc_state.get("gpaWorkflow") or {}
+def oracle_fingerprint(hr_state: Mapping[str, Any]) -> str:
+    workflow = hr_state.get("workflow") or {}
+    gpa = hr_state.get("gpaWorkflow") or {}
     parts = {
-        "applicantStatus": koc_state.get("applicantStatus"),
+        "applicantStatus": hr_state.get("applicantStatus"),
         "status": workflow.get("status"),
         "processType": workflow.get("processType"),
         "proposedValue": workflow.get("proposedValue"),
@@ -667,7 +666,7 @@ def place_documents(
     unplaced: List[Tuple[Optional[str], Dict[str, Any]]] = []
     for doc in documents:
         entry = _oracle_document(doc)
-        doc_type = koc_document_doctype(entry["documentType"])
+        doc_type = hr_document_doctype(entry["documentType"])
         if doc_type and doc_type in slot_types:
             by_type.setdefault(doc_type, []).append(entry)
         else:
@@ -711,7 +710,7 @@ def place_documents(
         english, arabic = split_bilingual(entry["documentType"])
         extras.append(
             {
-                "id": f"koc-extra-{number}",
+                "id": f"hr-extra-{number}",
                 "title": english or entry["fileName"] or "Document",
                 "titleAr": arabic or english or entry["fileName"] or "مستند",
                 "subtitle": wording.NOT_REQUIRED if slots else wording.NO_DOCUMENT_LIST,
@@ -742,14 +741,14 @@ def _evaluate_requirement(
     req_id = _text(requirement.get("id"))
     threshold = _text(requirement.get("threshold"))
     value, passed, severity = "Not in Oracle's data; to be checked against the documents", False, "warning"
-    if req_id == "koc-min-gpa":
+    if req_id == "hr-min-gpa":
         minimum = _decimal(threshold)
         if gpa is None or minimum is None:
             value = "No GPA in Oracle yet; to be checked against the transcript"
         else:
             passed = gpa >= minimum
             value, severity = f"GPA {_plain(gpa)} in Oracle", ("ok" if passed else "critical")
-    elif req_id == "koc-max-age":
+    elif req_id == "hr-max-age":
         maximum = _decimal(threshold)
         if age is None or maximum is None:
             value = "Age unknown: no birth date could be read from the civil ID"
@@ -757,13 +756,13 @@ def _evaluate_requirement(
             passed = Decimal(age) <= maximum
             on = f" on {_show_day(applied)}" if applied else ""
             value, severity = f"Age {age}{on} (from the civil ID)", ("ok" if passed else "critical")
-    elif req_id == "koc-min-qualification":
+    elif req_id == "hr-min-qualification":
         if qualification_type:
             passed = threshold.lower() in qualification_type.lower()
             value, severity = f"Qualification in Oracle: {qualification_type}", ("ok" if passed else "warning")
         else:
             value = "No qualification in Oracle yet; to be checked against the certificate"
-    elif req_id == "koc-major":
+    elif req_id == "hr-major":
         if major:
             passed = " ".join(threshold.lower().split()) == " ".join(major.lower().split())
             value, severity = f"Major in Oracle: {major}", ("ok" if passed else "warning")
@@ -784,23 +783,23 @@ _QUALIFICATION_CODE = re.compile(r"^\s*\w{1,3}\s*-\s*")
 _STUDY_PLACES = {"in": ("Kuwait", "الكويت"), "out": ("Abroad", "خارج الكويت")}
 
 
-def oracle_form_rows(koc_state: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    gpa = koc_state.get("gpa") or {}
+def oracle_form_rows(hr_state: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    gpa = hr_state.get("gpa") or {}
     rows: List[Dict[str, Any]] = []
 
     def add(key: str, value: str, value_ar: Optional[str] = None) -> None:
         if value:
             rows.append({"labelKey": f"applicantDetail.form.{key}", "value": value, "valueAr": value_ar or value})
 
-    add("applicantNumber", _text(koc_state.get("applicantNumber")))
-    applied = _day(koc_state.get("applicationDate"))
+    add("applicantNumber", _text(hr_state.get("applicantNumber")))
+    applied = _day(hr_state.get("applicationDate"))
     add("applicationDate", applied.isoformat() if applied else "")
     add("qualificationType", _QUALIFICATION_CODE.sub("", _text(gpa.get("qualificationType"))))
     add("qualificationCategory", _text(gpa.get("qualificationCategory")))
     place = _text(gpa.get("country"))
     english, arabic = _STUDY_PLACES.get(place.lower(), (place, place))
     add("studyCountry", english, arabic)
-    change = koc_state.get("gpaWorkflow") or {}
+    change = hr_state.get("gpaWorkflow") or {}
     state, proposed = _text(change.get("status")).lower(), _text(change.get("proposedValue"))
     to, to_ar = (f" to {proposed}", f" إلى {proposed}") if proposed else ("", "")
     if state == "pending":
@@ -824,13 +823,13 @@ def as_read(app: Dict[str, Any]) -> None:
         row["valueAr"] = wording.arabic(row.get("value"))
     for key in ("specialization", "institution", "gpa", "civilId"):
         app[f"{key}Ar"] = wording.arabic(app.get(key))
-    koc = app.get("kocState") or {}
-    applied = _day(koc.get("applicationDate"))
+    hr = app.get("hrState") or {}
+    applied = _day(hr.get("applicationDate"))
     app["appliedOn"] = applied.isoformat() if applied else None
-    app["oracleFormFields"] = oracle_form_rows(koc)
+    app["oracleFormFields"] = oracle_form_rows(hr)
 
 
-def applicant_from_koc(
+def applicant_from_hr(
     applicant: Mapping[str, Any],
     gpa_row: Optional[Mapping[str, Any]],
     documents: Sequence[Mapping[str, Any]],
@@ -919,7 +918,7 @@ def applicant_from_koc(
         {"labelKey": "applicantDetail.form.gpa", "value": _plain(gpa) if gpa is not None else NOT_IN_ORACLE},
     ]
 
-    koc_state = _jsonable(
+    hr_state = _jsonable(
         {
             "advertId": applicant.get("ADVERTISEMENT_ID"),
             "vacancyId": applicant.get("VACANCY_ID"),
@@ -962,9 +961,9 @@ def applicant_from_koc(
     )
 
     return {
-        "kocAssignmentId": assignment_id,
-        "kocPersonId": int(applicant["PERSON_ID"]),
-        "kocVacancyId": int(applicant["VACANCY_ID"]),
+        "hrAssignmentId": assignment_id,
+        "hrPersonId": int(applicant["PERSON_ID"]),
+        "hrVacancyId": int(applicant["VACANCY_ID"]),
         "name": name,
         "civilId": civil_id or NOT_IN_ORACLE,
         "specialization": major or "Not specified",
@@ -988,5 +987,5 @@ def applicant_from_koc(
         "extraAttachments": extras,
         "leftFormFields": left_form,
         "rightFormFields": right_form,
-        "kocState": koc_state,
+        "hrState": hr_state,
     }

@@ -5,21 +5,21 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from talentdesk.adapters.outbound.koc.bigquery import KocBigQuery
+from talentdesk.adapters.outbound.hr.bigquery import HrBigQuery
 
-ADVERTS = "XXKOC_FAI_REC_ADVERT_DTLS_V"
-VACANCIES = "XXKOC_FAI_REC_VACANCY_DTLS_V"
-APPLICANTS = "XXKOC_FAI_REC_APPL_DTLS_V"
-DOCUMENTS = "XXKOC_FAI_REC_DOCS_V"
-GPA_DETAILS = "XXKOC_FAI_REC_APPL_GPA_DTLS_V"
-STATUS_LIST = "XXKOC_FAI_REC_UPD_STA_LIST_V"
-UNSUITABLE_REASONS = "XXKOC_FAI_REC_UNSUIT_REASON_V"
-COUNTRIES = "XXKOC_FAI_REC_COUNTRIES_V"
-UNIVERSITIES = "XXKOC_FAI_REC_UNIVERSITIES_V"
-QUALIFICATION_CATEGORIES = "XXKOC_FAI_REC_QUAL_CATEG_V"
-QUALIFICATION_TYPES = "XXKOC_FAI_REC_QUAL_TYPES_V"
-QUALIFICATION_MAJORS = "XXKOC_FAI_REC_QUAL_MAJOR_V"
-EMPLOYEES = "XXKOC_FAI_EMP_DTLS_AI_V"
+ADVERTS = "XXHR_FAI_REC_ADVERT_DTLS_V"
+VACANCIES = "XXHR_FAI_REC_VACANCY_DTLS_V"
+APPLICANTS = "XXHR_FAI_REC_APPL_DTLS_V"
+DOCUMENTS = "XXHR_FAI_REC_DOCS_V"
+GPA_DETAILS = "XXHR_FAI_REC_APPL_GPA_DTLS_V"
+STATUS_LIST = "XXHR_FAI_REC_UPD_STA_LIST_V"
+UNSUITABLE_REASONS = "XXHR_FAI_REC_UNSUIT_REASON_V"
+COUNTRIES = "XXHR_FAI_REC_COUNTRIES_V"
+UNIVERSITIES = "XXHR_FAI_REC_UNIVERSITIES_V"
+QUALIFICATION_CATEGORIES = "XXHR_FAI_REC_QUAL_CATEG_V"
+QUALIFICATION_TYPES = "XXHR_FAI_REC_QUAL_TYPES_V"
+QUALIFICATION_MAJORS = "XXHR_FAI_REC_QUAL_MAJOR_V"
+EMPLOYEES = "XXHR_FAI_EMP_DTLS_AI_V"
 
 ADVERT_COLUMNS: Tuple[str, ...] = (
     "ADVERTISEMENT_ID",
@@ -161,8 +161,8 @@ def _ids(values: Optional[Iterable[int]]) -> List[int]:
     return sorted({int(v) for v in values}) if values is not None else []
 
 
-class KocReader:
-    def __init__(self, bigquery: KocBigQuery) -> None:
+class HrReader:
+    def __init__(self, bigquery: HrBigQuery) -> None:
         self._bq = bigquery
 
     async def adverts(self, advert_ids: Optional[Sequence[int]] = None) -> List[Dict[str, Any]]:
@@ -350,7 +350,7 @@ class KocReader:
         if not address:
             return None
         sql = (
-            f"SELECT PERSON_ID, KOCNO, EMAIL_ADDRESS FROM {self._bq.table(EMPLOYEES)} "
+            f"SELECT PERSON_ID, OracleNO, EMAIL_ADDRESS FROM {self._bq.table(EMPLOYEES)} "
             "WHERE LOWER(EMAIL_ADDRESS) = LOWER(@email) ORDER BY PERSON_ID LIMIT 1"
         )
         rows = _whole_ids(await self._bq.query(sql, {"email": address}))

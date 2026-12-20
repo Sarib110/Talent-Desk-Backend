@@ -33,9 +33,9 @@ from talentdesk.domain.local_hiring.oracle import (
     WritebackRecord,
     validate_request,
 )
-from talentdesk.koc_settings import KocSettings
+from talentdesk.hr_settings import HrSettings
 
-logger = logging.getLogger("talentdesk.adapters.outbound.koc.writeback")
+logger = logging.getLogger("talentdesk.adapters.outbound.hr.writeback")
 
 _XML_CODE = re.compile(r"<(?:\w+:)?ErrorCode>\s*(.*?)\s*</(?:\w+:)?ErrorCode>", re.S)
 _XML_MESSAGE = re.compile(r"<(?:\w+:)?ErrorMessage>\s*(.*?)\s*</(?:\w+:)?ErrorMessage>", re.S)
@@ -53,7 +53,7 @@ def build_body(operation: str, screener_id: str, flag: str, records: Sequence[Wr
 
 
 def preview_request(
-    settings: KocSettings,
+    settings: HrSettings,
     operation: str,
     screener_id: str,
     flag: str,
@@ -190,11 +190,11 @@ def read_reply(operation: str, http_status: int, text: str, keys: Sequence[Key])
 
 
 class ApigeeWriteback:
-    def __init__(self, settings: KocSettings, *, client: Optional[httpx.AsyncClient] = None) -> None:
+    def __init__(self, settings: HrSettings, *, client: Optional[httpx.AsyncClient] = None) -> None:
         if not settings.apigee_api_key:
-            raise ValueError("The Apigee key is not set (KOC_APIGEE_API_KEY)")
+            raise ValueError("The Apigee key is not set (HR_APIGEE_API_KEY)")
         if not settings.apigee_base_url:
-            raise ValueError("The Apigee base URL is not set (KOC_APIGEE_BASE_URL)")
+            raise ValueError("The Apigee base URL is not set (HR_APIGEE_BASE_URL)")
         self._settings = settings
         self._client = client
 
@@ -251,7 +251,7 @@ class ApigeeWriteback:
                 await client.aclose()
         result = dataclasses.replace(result, elapsed_ms=int((time.monotonic() - started) * 1000))
         logger.info(
-            "koc.writeback %s outcome=%s http=%s records=%s ms=%d",
+            "hr.writeback %s outcome=%s http=%s records=%s ms=%d",
             operation,
             result.outcome,
             result.http_status,

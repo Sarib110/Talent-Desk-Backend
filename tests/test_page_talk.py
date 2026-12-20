@@ -17,7 +17,7 @@ APPLICANT = {
     "institution": "Kuwait University",
     "gpa": "3.20",
     "appliedAt": "Nov 04, 2024",
-    "source": "koc",
+    "source": "hr",
     "oracleSyncStatus": "Pending",
     "oracleSyncTime": "Nov 05, 2024 · 10:20",
     "status": "review",
@@ -31,9 +31,9 @@ APPLICANT = {
     "missingCount": 1,
     "reviewState": {"stage": "review", "verdict": "Suitable", "screening": {"by": "sara@example.com"}},
     "requirements": [
-        {"id": "koc-min-gpa", "label": "Minimum GPA 2.00", "passed": True, "severity": "ok"},
-        {"id": "koc-max-age", "label": "Maximum age 36", "passed": False, "severity": "warning"},
-        {"id": "koc-degree", "label": "Bachelor's degree", "passed": False, "severity": "error"},
+        {"id": "hr-min-gpa", "label": "Minimum GPA 2.00", "passed": True, "severity": "ok"},
+        {"id": "hr-max-age", "label": "Maximum age 36", "passed": False, "severity": "warning"},
+        {"id": "hr-degree", "label": "Bachelor's degree", "passed": False, "severity": "error"},
         {"id": "__identity_consistency__", "label": "Identity check", "passed": False, "severity": "error"},
     ],
 }
@@ -41,15 +41,15 @@ JOB = {
     "id": "job-1",
     "subtitle": "Production Mechanics Nov24",
     "campaignTitle": "UD-UT Advert. OCT 2024",
-    "referenceCode": "KOC 3754644/64664",
-    "companyName": "Kuwait Oil Company",
+    "referenceCode": "Oracle 3754644/64664",
+    "companyName": "Example Company",
     "status": "Active",
     "applicationPeriod": "Nov 04 – Nov 18, 2024",
     "createdAt": "2024-11-04",
-    "source": "koc",
-    "kocAdvertId": 3754644,
-    "kocVacancyId": 64664,
-    "requirements": [{"id": "koc-min-gpa", "label": "Minimum GPA 2.00"}],
+    "source": "hr",
+    "hrAdvertId": 3754644,
+    "hrVacancyId": 64664,
+    "requirements": [{"id": "hr-min-gpa", "label": "Minimum GPA 2.00"}],
     "requiredDocuments": [{"id": "civil", "title": "Civil ID"}],
     "applicants": [
         APPLICANT,
@@ -80,7 +80,7 @@ CANDIDATE = {
     "startDate": "Nov 23, 2026",
     "pushedAt": None,
     "status": "Overdue",
-    "source": "koc",
+    "source": "hr",
     "oracleFields": [{"labelKey": "onboardingDetail.fields.civilId", "value": "290010112345"}],
     "documents": [
         {
@@ -221,8 +221,8 @@ ADVERT_JOBS = [
         JOB,
         id="job-2",
         subtitle="Accountant",
-        kocVacancyId=63607,
-        referenceCode="KOC 3754644/63607",
+        hrVacancyId=63607,
+        referenceCode="Oracle 3754644/63607",
         applicants=[],
         open=False,
         opensOn="2026-10-01",
@@ -233,10 +233,10 @@ ADVERT_JOBS = [
         JOB,
         id="job-3",
         subtitle="Driller",
-        kocAdvertId=None,
-        kocVacancyId=70001,
-        referenceCode="KOC 70001",
-        campaignTitle="No advert in KOC",
+        hrAdvertId=None,
+        hrVacancyId=70001,
+        referenceCode="Oracle 70001",
+        campaignTitle="No advert in Oracle",
         applicants=[],
         applicantStats={"total": 1},
     ),
@@ -245,8 +245,8 @@ ADVERT_JOBS = [
         id="job-4",
         subtitle="Nurse",
         source="local",
-        kocAdvertId=None,
-        kocVacancyId=None,
+        hrAdvertId=None,
+        hrVacancyId=None,
         campaignTitle="  Medical Staff / 2026 ",
         referenceCode="REF-1",
         applicationPeriod="1 Dec to 9 Dec",
@@ -260,8 +260,8 @@ ADVERT_JOBS = [
 @pytest.mark.parametrize(
     "job, key",
     [
-        ({"kocAdvertId": 3754644, "source": "koc"}, "3754644"),
-        ({"kocAdvertId": None, "source": "koc", "campaignTitle": "No advert in KOC"}, "koc-none"),
+        ({"hrAdvertId": 3754644, "source": "hr"}, "3754644"),
+        ({"hrAdvertId": None, "source": "hr", "campaignTitle": "No advert in Oracle"}, "hr-none"),
         ({"source": "local", "campaignTitle": "  Medical Staff / 2026 "}, "local-medical%20staff%20%2F%202026"),
         ({"campaignTitle": "it's (fine)!"}, "local-it's%20(fine)!"),
         ({"source": "local", "campaignTitle": " "}, "local-untitled"),
@@ -274,18 +274,18 @@ def test_an_adverts_key_is_the_frontends(job, key):
 
 def test_the_local_hiring_page_lists_its_adverts_then_their_jobs():
     facts = page_talk.jobs_facts(ADVERT_JOBS)
-    koc, none, local = facts["Adverts"]
+    hr, none, local = facts["Adverts"]
     assert facts["Adverts listed"] == 3 and facts["Job posts listed"] == 4
-    assert koc["Advert"] == "UD-UT Advert. OCT 2024 (KOC advert 3754644)"
-    assert koc["Jobs"] == 2 and koc["Applicants"] == 10
-    assert koc["Waiting for screening"] == 4 and koc["Waiting for review"] == 1 and koc["Sent back"] == 1
-    assert koc["Application period"] == "2026-10-01 to 2026-12-18"
-    assert koc["Jobs open for applications"] == "1 of 2"
-    assert none["Advert"] == "No advert in KOC" and none["Jobs"] == 1
+    assert hr["Advert"] == "UD-UT Advert. OCT 2024 (Oracle advert 3754644)"
+    assert hr["Jobs"] == 2 and hr["Applicants"] == 10
+    assert hr["Waiting for screening"] == 4 and hr["Waiting for review"] == 1 and hr["Sent back"] == 1
+    assert hr["Application period"] == "2026-10-01 to 2026-12-18"
+    assert hr["Jobs open for applications"] == "1 of 2"
+    assert none["Advert"] == "No advert in Oracle" and none["Jobs"] == 1
     assert local["Advert"] == "Medical Staff / 2026" and local["Application period"] == "1 Dec to 9 Dec"
     assert "made in this app" in local["From (not shown on the page)"]
     first = facts["Job posts"][0]
-    assert first["Advert"] == "UD-UT Advert. OCT 2024 (KOC advert 3754644)"
+    assert first["Advert"] == "UD-UT Advert. OCT 2024 (Oracle advert 3754644)"
     assert first["Department"] == "Production Operations" and first["Status"] == "Open"
     assert facts["Job posts"][1]["Status"] == "Closed"
     assert facts["Job posts"][3]["Status"] == "In Progress"
@@ -297,7 +297,7 @@ def test_an_advert_chat_reads_only_that_adverts_jobs(monkeypatch):
     facts = adapter.facts("3754644")
     assert facts["Advert"]["Jobs"] == 2
     assert [row["Job"] for row in facts["Job posts"]] == ["Production Mechanics Nov24", "Accountant"]
-    assert [row["Job"] for row in adapter.facts("koc-none")["Job posts"]] == ["Driller"]
+    assert [row["Job"] for row in adapter.facts("hr-none")["Job posts"]] == ["Driller"]
     key = page_talk.advert_key(ADVERT_JOBS[3])
     assert adapter.normalize_record_id(key) == key
     assert [row["Job"] for row in adapter.facts(key)["Job posts"]] == ["Nurse"]
@@ -322,7 +322,7 @@ def test_a_candidate_shows_oracle_data_documents_and_discrepancies_of_received_o
     assert facts["Data from Oracle"] == {"Civil ID": "290010112345"}
     civil, passport = facts["Documents"]
     assert civil["Status"] == "Received" and civil["What the AI read"] == {"Passport expiry": "2027-01-01"}
-    assert passport["Status"] == "Not received from KOC yet" and "What the AI read" not in passport
+    assert passport["Status"] == "Not received from Oracle yet" and "What the AI read" not in passport
     assert facts["Differences between Oracle and the documents"] == [
         {
             "Document": "Civil ID",
@@ -375,9 +375,9 @@ def test_the_home_page_lists_the_required_actions_by_the_pages_rules():
     facts = page_talk.home_facts([BATCH], [JOB], candidates)
     actions = facts["Required actions"]
     shown = " (the page lists the first 3, then View all)"
-    assert actions["Pending documents" + shown] == ["Jane Doe (KOC 3754644/64664)"]
+    assert actions["Pending documents" + shown] == ["Jane Doe (Oracle 3754644/64664)"]
     assert actions["Waiting for your review" + shown] == [
-        "Jane Doe (KOC 3754644/64664): screening verdict Suitable, sent by sara@example.com"
+        "Jane Doe (Oracle 3754644/64664): screening verdict Suitable, sent by sara@example.com"
     ]
     assert actions["CVs to check" + shown] == ["Jane Doe: 9 of 12 fields extracted"]
     assert actions["Complete employee profiles" + shown] == ["Yousef Ahmad: 1 of 2 documents received · Overdue"]
@@ -392,25 +392,25 @@ def test_the_home_page_lists_the_required_actions_by_the_pages_rules():
 def test_the_home_page_reads_the_dashboards_lists():
     actions = {
         "review": {"total": 0, "rows": []},
-        "toScreen": {"total": 120, "rows": [{"name": "Ali", "referenceCode": "KOC 1/2"}]},
+        "toScreen": {"total": 120, "rows": [{"name": "Ali", "referenceCode": "Oracle 1/2"}]},
         "toReview": {
             "total": 1,
             "rows": [
                 {
                     "name": "Mona",
-                    "referenceCode": "KOC 1/2",
+                    "referenceCode": "Oracle 1/2",
                     "verdict": "Correct Personal Data",
                     "screenedBy": "sara@example.com",
                 }
             ],
         },
-        "sentBack": {"total": 1, "rows": [{"name": "Huda", "referenceCode": "KOC 1/2", "verdict": "Unsuitable"}]},
+        "sentBack": {"total": 1, "rows": [{"name": "Huda", "referenceCode": "Oracle 1/2", "verdict": "Unsuitable"}]},
         "problems": {
             "total": 1,
             "rows": [
                 {
                     "name": "Nasser",
-                    "referenceCode": "KOC 1/2",
+                    "referenceCode": "Oracle 1/2",
                     "problem": {"kind": "refused", "message": "Invalid assignment"},
                 }
             ],
@@ -420,13 +420,13 @@ def test_the_home_page_reads_the_dashboards_lists():
     shown = " (the page lists the first 3, then View all)"
     listed = " (the first ones; the total is above)"
     assert required["Applicants to screen"] == 120 and required["Applicants to screen" + shown + listed] == [
-        "Ali (KOC 1/2)"
+        "Ali (Oracle 1/2)"
     ]
     assert required["Waiting for your review" + shown] == [
-        "Mona (KOC 1/2): screening verdict More information needed, sent by sara@example.com"
+        "Mona (Oracle 1/2): screening verdict More information needed, sent by sara@example.com"
     ]
-    assert required["Sent back" + shown] == ["Huda (KOC 1/2): the screening verdict was Unsuitable"]
-    assert required["Not accepted by Oracle" + shown] == ["Nasser (KOC 1/2): Invalid assignment"]
+    assert required["Sent back" + shown] == ["Huda (Oracle 1/2): the screening verdict was Unsuitable"]
+    assert required["Not accepted by Oracle" + shown] == ["Nasser (Oracle 1/2): Invalid assignment"]
     assert required["Pending actions"] == 123
 
 

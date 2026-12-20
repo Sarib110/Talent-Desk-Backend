@@ -58,7 +58,7 @@ class SyncReport:
     applicants_kept_checks: int = 0
     applicants_unchanged: int = 0
     applicants_remapped: int = 0
-    koc_data_as_of: Optional[str] = None
+    hr_data_as_of: Optional[str] = None
     documents_listed: int = 0
     files_received: int = 0
     warnings: List[str] = field(default_factory=list)
@@ -79,7 +79,7 @@ class SyncReport:
             "applicantsKeptChecks": data["applicants_kept_checks"],
             "applicantsUnchanged": data["applicants_unchanged"],
             "applicantsRemapped": data["applicants_remapped"],
-            "kocDataAsOf": data["koc_data_as_of"],
+            "hrDataAsOf": data["hr_data_as_of"],
             "documentsListed": data["documents_listed"],
             "filesReceived": data["files_received"],
             "warnings": data["warnings"][:50],
@@ -110,9 +110,9 @@ def _extra_file_row(
     has_list: bool = True,
 ) -> Dict[str, Any]:
     english, arabic = mapping.split_bilingual(row.get("DOCUMENT_TYPE"))
-    number = 1 + sum(1 for e in extras if str(e.get("id") or "").startswith("koc-file-"))
+    number = 1 + sum(1 for e in extras if str(e.get("id") or "").startswith("hr-file-"))
     return {
-        "id": f"koc-file-{number}",
+        "id": f"hr-file-{number}",
         "title": english or (slot or {}).get("title") or file_name,
         "titleAr": arabic or english or (slot or {}).get("titleAr") or file_name,
         "subtitle": "Another file of this document"
@@ -152,7 +152,7 @@ async def _receive_files(
             continue
         data, mime = decoded
         file_name = listed_name if Path(listed_name).suffix else listed_name + file_types.extension_for(mime)
-        doc_type = mapping.koc_document_doctype(row.get("DOCUMENT_TYPE"))
+        doc_type = mapping.hr_document_doctype(row.get("DOCUMENT_TYPE"))
         if any(
             r.get("fileUri")
             and r.get("fileName") in (listed_name, file_name)
@@ -193,7 +193,7 @@ def _has_file(rows: Sequence[Dict[str, Any]], listed_name: str, doc_type: Option
 def files_missing(applicant: Dict[str, Any], documents: Sequence[Dict[str, Any]]) -> bool:
     rows = [*(applicant.get("attachments") or []), *(applicant.get("extraAttachments") or [])]
     return any(
-        not _has_file(rows, str(d.get("FILE_NAME") or "document"), mapping.koc_document_doctype(d.get("DOCUMENT_TYPE")))
+        not _has_file(rows, str(d.get("FILE_NAME") or "document"), mapping.hr_document_doctype(d.get("DOCUMENT_TYPE")))
         for d in documents
     )
 
@@ -268,9 +268,9 @@ async def run_sync(
     copy_date = getattr(reader, "copy_date", None)
     if copy_date is not None:
         try:
-            report.koc_data_as_of = await copy_date()
+            report.hr_data_as_of = await copy_date()
         except Exception as exc:  # noqa: BLE001 - the date is a label: the sync goes on without it
-            logger.warning("koc.sync copy date not read: %s", exc)
+            logger.warning("hr.sync copy date not read: %s", exc)
 
     advert_ids: List[Optional[int]]
     if scope.advert_id is not None:
@@ -306,7 +306,7 @@ async def run_sync(
             await progress(report)
 
     logger.info(
-        "koc.sync advert=%s vacancy=%s adverts=%d jobs=%d created=%d updated=%d kept=%d unchanged=%d remapped=%d "
+        "hr.sync advert=%s vacancy=%s adverts=%d jobs=%d created=%d updated=%d kept=%d unchanged=%d remapped=%d "
         "documents=%d files=%d",
         scope.advert_id,
         scope.vacancy_id,
@@ -378,12 +378,12 @@ async def _sync_advert(
     by_vacancy = _by(applications, "VACANCY_ID")
     if advert is None:
         if scope.advert_id is not None and not applications:
-            raise SyncError(f"Advert {advert_id} is not in KOC's data")
+            raise SyncError(f"Advert {advert_id} is not in Oracle's data")
         advert = _advert_from_applications(advert_id, applications)
     if scope.vacancy_id and scope.vacancy_id not in vacancies and scope.vacancy_id not in by_vacancy:
         if advert_id is None:
             raise SyncError(
-                f"Vacancy {scope.vacancy_id} has no applications without an advert in KOC's data: give its advert"
+                f"Vacancy {scope.vacancy_id} has no applications without an advert in Oracle's data: give its advert"
             )
         raise SyncError(f"No vacancy of advert {advert_id} matches")
     for vacancy_id in sorted(set(by_vacancy) - set(vacancies)):
@@ -395,14 +395,12 @@ async def _sync_advert(
         job, created = await store.upsert_job(mapping.job_from_vacancy(advert, vacancies[vacancy_id]), owner_user_id)
         if statuses:
             seen = {int(a["ASSIGNMENT_ID"]) for a in rows}
-            known = [i for i in await store.koc_assignment_ids(job["id"]) if i not in seen]
+            known = [i for i in await store.hr_assignment_ids(job["id"]) if i not in seen]
             if known:
                 wanted = set(known)
                 moved = await reader.applicants(advert_id=advert_id, vacancy_id=vacancy_id, assignment_ids=known)
                 rows = [*rows, *(a for a in moved if int(a["ASSIGNMENT_ID"]) in wanted)]
-        report.jobs.append(
-            {"jobId": job["id"], "kocVacancyId": vacancy_id, "created": created, "applicants": len(rows)}
-        )
+        report.jobs.append({"jobId": job["id"], "hrVacancyId": vacancy_id, "created": created, "applicants": len(rows)})
         plan.append((job, rows, vacancies[vacancy_id]))
 
     every = [row for _, rows, _ in plan for row in rows]
@@ -428,7 +426,7 @@ async def _sync_advert(
             person_documents = documents.get(person_id, [])
             report.documents_listed += len(person_documents)
             gpa_row = gpa_rows.get(assignment_id)
-            payload = mapping.applicant_from_koc(row, gpa_row, person_documents, job, synced_at=synced_at)
+            payload = mapping.applicant_from_hr(row, gpa_row, person_documents, job, synced_at=synced_at)
             source = source_hash(row, gpa_row, person_documents, vacancy)
             stored, outcome = await store.upsert_applicant(job["id"], payload, source_hash=source)
             if outcome == "created":

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from talentdesk.adapters.outbound.koc import reader as r
+from talentdesk.adapters.outbound.hr import reader as r
 from talentdesk.domain.local_hiring import documents
 
 
@@ -30,7 +30,7 @@ def _run(coro):
 
 def test_listing_documents_never_names_the_content_column():
     bq = _StubBigQuery()
-    _run(r.KocReader(bq).documents([5, 3, 5]))
+    _run(r.HrReader(bq).documents([5, 3, 5]))
     sql, params = bq.calls[0]
     assert "DOCUMENT_CLOB" not in sql
     assert "PERSON_ID IN UNNEST(@person_ids)" in sql
@@ -39,7 +39,7 @@ def test_listing_documents_never_names_the_content_column():
 
 def test_document_contents_reads_the_files_for_a_whole_batch_once():
     bq = _StubBigQuery()
-    _run(r.KocReader(bq).document_contents([7, 8]))
+    _run(r.HrReader(bq).document_contents([7, 8]))
     assert len(bq.calls) == 1
     sql, params = bq.calls[0]
     assert "DOCUMENT_CLOB" in sql and "LENGTH(DOCUMENT_CLOB) > 0" in sql
@@ -48,26 +48,26 @@ def test_document_contents_reads_the_files_for_a_whole_batch_once():
 
 def test_no_people_means_no_query():
     bq = _StubBigQuery()
-    assert _run(r.KocReader(bq).documents([])) == []
-    assert _run(r.KocReader(bq).document_contents([])) == []
-    assert _run(r.KocReader(bq).gpa_details()) == []
+    assert _run(r.HrReader(bq).documents([])) == []
+    assert _run(r.HrReader(bq).document_contents([])) == []
+    assert _run(r.HrReader(bq).gpa_details()) == []
     assert bq.calls == []
 
 
 def test_applicants_need_a_filter_so_nothing_pulls_every_application():
     with pytest.raises(ValueError):
-        _run(r.KocReader(_StubBigQuery()).applicants())
+        _run(r.HrReader(_StubBigQuery()).applicants())
     with pytest.raises(ValueError):
-        _run(r.KocReader(_StubBigQuery()).applicants(statuses=["Active Application"]))
+        _run(r.HrReader(_StubBigQuery()).applicants(statuses=["Active Application"]))
     with pytest.raises(ValueError):
-        _run(r.KocReader(_StubBigQuery()).vacancies())
+        _run(r.HrReader(_StubBigQuery()).vacancies())
 
 
 def test_applicants_of_the_demo_vacancy_with_ids_as_whole_numbers():
     bq = _StubBigQuery(
         {r.APPLICANTS: [{"ASSIGNMENT_ID": 1001, "PERSON_ID": 2001, "ADVERTISEMENT_ID": Decimal("3754644")}]}
     )
-    rows = _run(r.KocReader(bq).applicants(advert_id=3754644, vacancy_id=64664, statuses=["Active Application"]))
+    rows = _run(r.HrReader(bq).applicants(advert_id=3754644, vacancy_id=64664, statuses=["Active Application"]))
     sql, params = bq.calls[0]
     assert "ADVERTISEMENT_ID = @advert_id" in sql and "VACANCY_ID = @vacancy_id" in sql
     assert "APPLICANT_STATUS IN UNNEST(@statuses)" in sql
@@ -79,7 +79,7 @@ def test_applicants_of_the_demo_vacancy_with_ids_as_whole_numbers():
 
 def test_vacancy_read_carries_requirements_and_document_flags():
     bq = _StubBigQuery()
-    _run(r.KocReader(bq).vacancies(vacancy_ids=[64664]))
+    _run(r.HrReader(bq).vacancies(vacancy_ids=[64664]))
     sql, _ = bq.calls[0]
     for column in (
         "MINIMUM_GPA",
@@ -105,7 +105,7 @@ def test_lookups_become_plain_lists():
             r.QUALIFICATION_MAJORS: [{"QUAL_MAJOR": "BUSINESS ADMINISTRATION", "QUAL_CATEGORY": "BUSINESS"}],
         }
     )
-    lookups = _run(r.KocReader(bq).lookups())
+    lookups = _run(r.HrReader(bq).lookups())
     assert lookups["statuses"] == ["Suitable", "Unsuitable"]
     assert lookups["unsuitable_reasons"] == [
         {"english": "Non Kuwaiti applicant", "arabic": "غير كويتي", "recruitment_type": "Local"}
@@ -117,13 +117,13 @@ def test_lookups_become_plain_lists():
 
 
 def test_employee_lookup_reads_only_the_ids():
-    bq = _StubBigQuery({r.EMPLOYEES: [{"PERSON_ID": 1, "KOCNO": "100", "EMAIL_ADDRESS": "a@kockw.com"}]})
-    found = _run(r.KocReader(bq).employee_by_email(" A@KOCKW.com "))
+    bq = _StubBigQuery({r.EMPLOYEES: [{"PERSON_ID": 1, "OracleNO": "100", "EMAIL_ADDRESS": "a@example.com"}]})
+    found = _run(r.HrReader(bq).employee_by_email(" A@OracleKW.com "))
     sql, params = bq.calls[0]
-    assert sql.startswith("SELECT PERSON_ID, KOCNO, EMAIL_ADDRESS FROM")
-    assert params == {"email": "A@KOCKW.com"}
+    assert sql.startswith("SELECT PERSON_ID, OracleNO, EMAIL_ADDRESS FROM")
+    assert params == {"email": "A@OracleKW.com"}
     assert found["PERSON_ID"] == 1
-    assert _run(r.KocReader(_StubBigQuery()).employee_by_email("  ")) is None
+    assert _run(r.HrReader(_StubBigQuery()).employee_by_email("  ")) is None
 
 
 PDF = b"%PDF-1.4\n%test\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"

@@ -11,9 +11,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, List, Mapping, Optional
 
+from talentdesk.config import COMPANY_LOGO_PATH, COMPANY_NAME, COMPANY_NAME_AR
 from talentdesk.domain.local_hiring import richtext
 
-_LOGO_PATH = Path(__file__).parent / "assets" / "koc_logo.png"
 _ARABIC = re.compile(r"[؀-ۿ]")
 
 _CACHE_SIZE = 64
@@ -25,7 +25,7 @@ _renders: Optional[asyncio.Semaphore] = None
 
 
 def can_generate(job: Mapping[str, Any]) -> bool:
-    return job.get("source") == "koc" and not job.get("announcementImageUri")
+    return job.get("source") == "hr" and not job.get("announcementImageUri")
 
 
 def _e(value: Any) -> str:
@@ -33,8 +33,12 @@ def _e(value: Any) -> str:
 
 
 @lru_cache(maxsize=1)
-def _logo_uri() -> str:
-    return "data:image/png;base64," + base64.b64encode(_LOGO_PATH.read_bytes()).decode("ascii")
+def _logo_html() -> str:
+    path = Path(COMPANY_LOGO_PATH) if COMPANY_LOGO_PATH else None
+    if not path or not path.is_file():
+        return ""
+    mime = "image/svg+xml" if path.suffix.lower() == ".svg" else f"image/{path.suffix.lower().lstrip('.') or 'png'}"
+    return f'<img src="data:{mime};base64,{base64.b64encode(path.read_bytes()).decode("ascii")}" alt="">'
 
 
 def _day(value: Any) -> str:
@@ -61,8 +65,8 @@ def _heading(number: int, title_en: str, title_ar: str) -> str:
 
 def _period(job: Mapping[str, Any]) -> str:
     opens, closes = (
-        _day(job.get("opensOn") or job.get("kocOpensOn")),
-        _day(job.get("closesOn") or job.get("kocClosesOn")),
+        _day(job.get("opensOn") or job.get("hrOpensOn")),
+        _day(job.get("closesOn") or job.get("hrClosesOn")),
     )
     if opens and closes:
         return f"{opens} – {closes}"
@@ -77,14 +81,14 @@ def advert_html(job: Mapping[str, Any], description: Optional[str] = None) -> st
     )
     campaign = _e(job.get("campaignTitle"))
     reference = _e(job.get("referenceCode"))
-    company = _e(job.get("companyName") or "Kuwait Oil Company")
-    company_ar = _e(job.get("companyNameAr") or "شركة نفط الكويت")
-    facts: Mapping[str, Any] = job.get("facts") or job.get("kocFacts") or {}
+    company = _e(job.get("companyName") or COMPANY_NAME)
+    company_ar = _e(job.get("companyNameAr") or COMPANY_NAME_AR)
+    facts: Mapping[str, Any] = job.get("facts") or job.get("hrFacts") or {}
     today = f"{datetime.now().day} {datetime.now().strftime('%b %Y')}"
 
     pairs = [
-        ("Department", "الإدارة", job.get("department") or job.get("kocDepartment")),
-        ("Job in Oracle", "الوظيفة في Oracle", job.get("oracleJobTitle") or job.get("kocJobTitle")),
+        ("Department", "الإدارة", job.get("department") or job.get("hrDepartment")),
+        ("Job in Oracle", "الوظيفة في Oracle", job.get("oracleJobTitle") or job.get("hrJobTitle")),
         ("Grade", "الدرجة", facts.get("grade")),
         ("Candidate type", "نوع المرشح", facts.get("candidateType")),
         ("Discipline", "التخصص", facts.get("discipline")),
@@ -216,7 +220,7 @@ table {{ width: 100%; border-collapse: collapse }}
 </style></head><body><div class="sheet">
 <div class="letterhead">
 <div><div class="en">{company}</div><div class="sub">RECRUITMENT</div></div>
-<img src="{_logo_uri()}" alt="">
+{_logo_html()}
 <div class="ar" dir="rtl" lang="ar">{company_ar}<div class="sub">التوظيف</div></div>
 </div>
 <div class="rule"></div>
@@ -235,15 +239,15 @@ def footer_template(job: Mapping[str, Any]) -> str:
     ids = " · ".join(
         part
         for part in (
-            f"vacancy {job['kocVacancyId']}" if job.get("kocVacancyId") else "",
-            f"advert {job['kocAdvertId']}" if job.get("kocAdvertId") else "",
+            f"vacancy {job['hrVacancyId']}" if job.get("hrVacancyId") else "",
+            f"advert {job['hrAdvertId']}" if job.get("hrAdvertId") else "",
         )
         if part
     )
-    as_of = _day(job.get("kocSyncedAt"))
-    source_en = "Built from this vacancy's details in KOC's Oracle HRMS" + (f" ({ids})" if ids else "")
+    as_of = _day(job.get("hrSyncedAt"))
+    source_en = "Built from this vacancy's details in the Oracle HRMS" + (f" ({ids})" if ids else "")
     source_en += f", as read on {as_of}." if as_of else "."
-    source_ar = "أُعدّ هذا الإعلان من بيانات الوظيفة في نظام Oracle لشركة نفط الكويت."
+    source_ar = "أُعدّ هذا الإعلان من بيانات الوظيفة في نظام Oracle للموارد البشرية."
     return (
         '<div style="width:100%; margin:0 16mm; padding-top:2mm; border-top:0.3mm solid #C9DAF0; display:grid; '
         "grid-template-columns:1fr auto 1fr; gap:6mm; align-items:start; font-size:7.5pt; color:#5B6F8A; "

@@ -10,9 +10,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 
 import httpx
 
-from talentdesk.koc_settings import KocSettings
+from talentdesk.hr_settings import HrSettings
 
-logger = logging.getLogger("talentdesk.adapters.outbound.koc.bigquery")
+logger = logging.getLogger("talentdesk.adapters.outbound.hr.bigquery")
 
 API_ROOT = "https://bigquery.googleapis.com/bigquery/v2"
 PAGE_ROWS = 10_000
@@ -147,24 +147,24 @@ def _error_message(response: httpx.Response) -> str:
     return f"BigQuery answered HTTP {response.status_code}: {detail}"
 
 
-class KocBigQuery:
+class HrBigQuery:
     def __init__(
         self,
-        settings: KocSettings,
+        settings: HrSettings,
         *,
         client: Optional[httpx.AsyncClient] = None,
         token: Optional[TokenProvider] = None,
         retry_delays: Sequence[float] = RETRY_DELAYS,
     ) -> None:
         if not settings.bq_project:
-            raise ValueError("No BigQuery project is configured (KOC_BQ_PROJECT or GOOGLE_CLOUD_PROJECT)")
+            raise ValueError("No BigQuery project is configured (HR_BQ_PROJECT or GOOGLE_CLOUD_PROJECT)")
         self._settings = settings
         self._client = client
         self._token: TokenProvider = token or GoogleToken()
         self._retry_delays = tuple(retry_delays)
 
     @property
-    def settings(self) -> KocSettings:
+    def settings(self) -> HrSettings:
         return self._settings
 
     def table(self, name: str) -> str:
@@ -212,7 +212,7 @@ class KocBigQuery:
                 page = reply.get("pageToken")
             if len(rows) > max_rows:
                 raise BigQueryError(f"The query returned more than {max_rows} rows")
-            logger.info("koc.bigquery.query rows=%d ms=%d", len(rows), int((time.monotonic() - started) * 1000))
+            logger.info("hr.bigquery.query rows=%d ms=%d", len(rows), int((time.monotonic() - started) * 1000))
             return rows
         finally:
             if client is not self._client:
@@ -253,13 +253,13 @@ class KocBigQuery:
             except httpx.TransportError as exc:
                 if last:
                     raise BigQueryError(f"BigQuery could not be reached ({exc.__class__.__name__})") from exc
-                logger.warning("koc.bigquery.retry attempt=%d error=%s", attempt + 1, exc.__class__.__name__)
+                logger.warning("hr.bigquery.retry attempt=%d error=%s", attempt + 1, exc.__class__.__name__)
                 await asyncio.sleep(self._retry_delays[attempt])
                 continue
             except httpx.HTTPError as exc:
                 raise BigQueryError(f"BigQuery could not be reached ({exc.__class__.__name__})") from exc
             if response.status_code in _RETRY_STATUSES and not last:
-                logger.warning("koc.bigquery.retry attempt=%d status=%d", attempt + 1, response.status_code)
+                logger.warning("hr.bigquery.retry attempt=%d status=%d", attempt + 1, response.status_code)
                 await asyncio.sleep(self._retry_delays[attempt])
                 continue
             break

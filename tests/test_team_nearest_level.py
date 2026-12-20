@@ -3,8 +3,8 @@ from talentdesk.application.local_hiring import team
 from talentdesk.domain.local_hiring import team as rules
 
 ADVERT = 3761200
-JOB_1 = {"id": "job-1", "kocAdvertId": ADVERT, "source": "koc", "campaignTitle": None}
-JOB_2 = {"id": "job-2", "kocAdvertId": ADVERT, "source": "koc", "campaignTitle": None}
+JOB_1 = {"id": "job-1", "hrAdvertId": ADVERT, "source": "hr", "campaignTitle": None}
+JOB_2 = {"id": "job-2", "hrAdvertId": ADVERT, "source": "hr", "campaignTitle": None}
 JOBS = [JOB_1, JOB_2]
 
 

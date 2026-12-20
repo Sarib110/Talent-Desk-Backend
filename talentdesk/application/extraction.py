@@ -26,7 +26,7 @@ from talentdesk.application.prompts import (
     JOB_ANNOUNCEMENT_EXTRACTION_PROMPT,
     JOB_BILINGUAL_SYNC_PROMPT,
 )
-from talentdesk.config import OWNER_ID
+from talentdesk.config import COMPANY_NAME, OWNER_ID
 from talentdesk.domain import file_types
 
 logger = logging.getLogger("talentdesk.application.extraction")
@@ -318,7 +318,7 @@ async def extract_job_announcement_from_file(filename: str, raw_bytes: bytes, co
             "titleEn": stem,
             "titleAr": stem,
             "campaignTitle": stem,
-            "companyName": "Diyar United",
+            "companyName": COMPANY_NAME,
             "referenceCode": f"JOB-{uuid4().hex[:5].upper()}",
             "applicationPeriod": "Open until filled",
             "requirementTags": ["Review Extracted Details"],
@@ -417,7 +417,7 @@ async def bilingualize_job_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     data["titleAr"] = (data.get("titleAr") or data.get("titleEn") or "إعلان وظيفي").strip()
     data["campaignTitle"] = (data.get("campaignTitle") or data["titleEn"]).strip()
     data["campaignTitleAr"] = (data.get("campaignTitleAr") or data["titleAr"]).strip()
-    data["companyName"] = (data.get("companyName") or data.get("companyNameAr") or "Diyar United").strip()
+    data["companyName"] = (data.get("companyName") or data.get("companyNameAr") or COMPANY_NAME).strip()
     data["companyNameAr"] = (data.get("companyNameAr") or data["companyName"]).strip()
     data["applicationPeriod"] = (data.get("applicationPeriod") or data.get("applicationPeriodAr") or "Open").strip()
     data["applicationPeriodAr"] = (data.get("applicationPeriodAr") or data["applicationPeriod"]).strip()

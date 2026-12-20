@@ -48,7 +48,7 @@ flowchart TB
         STORE["Storage: GCS, Azure Blob, local"]
         LLM["LLM: Gemini, Azure OpenAI"]
         OCR["OCR: Document AI, Document Intelligence"]
-        ORACLE["Oracle and KOC"]
+        ORACLE["Oracle"]
         DOCS["Documents: PDF, Office, advert image"]
     end
 
@@ -135,7 +135,7 @@ sequenceDiagram
 | `llm` | Chat and structured generation | Vertex AI Gemini, Azure OpenAI |
 | `ocr` | Text from scanned documents | Document AI, Azure Document Intelligence |
 | `documents` | PDF reading, Office conversion, previews, advert image | PyMuPDF, LibreOffice, Playwright |
-| `koc` | Oracle vacancies, lookups and decision write-back | BigQuery reader, Apigee write-back |
+| `hr` | Oracle vacancies, lookups and decision write-back | BigQuery reader, Apigee write-back |
 | `speech` | Speech to text for the assistant | Google Cloud Speech |
 | `scanning` | Malware scan of uploads | Upload scan service |
 
@@ -160,7 +160,7 @@ talentdesk/
 │   └── errors.py           InvalidRequest · Forbidden · NotFound
 ├── adapters/
 │   ├── inbound/http/       Routes, auth, access guard, schemas, error mapping
-│   └── outbound/           postgres · storage · llm · ocr · koc · documents · speech
+│   └── outbound/           postgres · storage · llm · ocr · hr · documents · speech
 ├── bootstrap.py            Composition root: wire() binds every port
 ├── cloud.py                Cloud provider selection
 └── config.py               Settings and defaults
@@ -215,7 +215,7 @@ Copy `.env.example` to `.env`. The main settings:
 | `USE_LOCAL_STORAGE`, `LOCAL_UPLOAD_DIR` | Store files on disk for local development |
 | `TEAM_ACCESS`, `TEAM_ADMINS`, `SUPER_USER_EMAILS` | Hiring team access and administrators |
 | `CHAT_MODEL`, `PRO_MODEL` | Default LLM models |
-| `KOC_*` | Oracle / KOC data source and decision write-back |
+| `HR_*` | Oracle data source and decision write-back |
 | `CORS_ORIGINS`, `SHOW_DOCS`, `PORT`, `WORKERS` | Server settings |
 
 ## Testing

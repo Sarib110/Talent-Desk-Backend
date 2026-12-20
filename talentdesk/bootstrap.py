@@ -1,4 +1,4 @@
-from talentdesk.adapters.outbound import koc, malware_scan, speech
+from talentdesk.adapters.outbound import hr, malware_scan, speech
 from talentdesk.adapters.outbound.documents import advert, conversion, office_preview, pdf
 from talentdesk.adapters.outbound.ocr import document_text
 from talentdesk.adapters.outbound.postgres import (
@@ -13,7 +13,7 @@ from talentdesk.adapters.outbound.postgres.chat_store import PostgresChatStore
 from talentdesk.adapters.outbound.providers import llm_provider
 from talentdesk.adapters.outbound.storage import files
 from talentdesk.application.ports import chat_store, documents, llm, ocr, persistence, scanning, storage
-from talentdesk.application.ports import koc as koc_port
+from talentdesk.application.ports import hr as hr_port
 from talentdesk.application.ports import speech as speech_port
 
 
@@ -33,5 +33,5 @@ def wire() -> None:
     ocr.document_text.bind(document_text)
     scanning.malware_scan.bind(malware_scan)
     speech_port.speech.bind(speech)
-    koc_port.koc.bind(koc)
+    hr_port.hr.bind(hr)
     llm.llm.bind(factory=llm_provider)

@@ -86,7 +86,7 @@ FIELD_SPECS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-_PROMPT = """You read one onboarding document of a new Kuwait Oil Company employee.
+_PROMPT = """You read one onboarding document of a new employee.
 The document should be a {what}. Today is {today}.
 Read these fields from it, exactly as the document shows them:
 {fields}
@@ -189,25 +189,25 @@ _APPROVED = frozenset(_norm(s) for s in mapping.APPROVED_STATUSES)
 
 
 def approval_stands(app: Mapping[str, Any]) -> bool:
-    if (app.get("source") or "local") != "koc":
+    if (app.get("source") or "local") != "hr":
         return app.get("oracleSyncStatus") in ("Synced", "Approved")
     state = mapping.review_state(app) or {}
     if state.get("stage") == mapping.STAGE_DONE:
         return _norm(state.get("outcome")) in _APPROVED
-    return _norm((app.get("kocState") or {}).get("applicantStatus")) in _APPROVED
+    return _norm((app.get("hrState") or {}).get("applicantStatus")) in _APPROVED
 
 
 def approved_on(app: Mapping[str, Any]) -> str:
-    review = (app.get("kocRequest") or {}).get("review") or {}
+    review = (app.get("hrRequest") or {}).get("review") or {}
     approved = review.get("at") if review.get("action") == "A" else None
-    state = app.get("kocState") or {}
+    state = app.get("hrState") or {}
     workflow = state.get("workflow") or {}
     proposed = workflow.get("createdAt") if _norm(workflow.get("proposedValue")) == "suitable" else None
     return _day(approved or proposed or state.get("lastUpdateDate")) or _now().strftime("%b %d, %Y")
 
 
 def _approved_as(r: Mapping[str, Any]) -> str:
-    if (r.get("app_source") or "local") != "koc":
+    if (r.get("app_source") or "local") != "hr":
         return "Approved"
     status = " ".join(str(r.get("app_oracle_status") or "").split())
     return status if status.lower() in {s.lower() for s in mapping.APPROVED_STATUSES} else "Suitable"
@@ -217,8 +217,8 @@ def _as_app(row: Mapping[str, Any]) -> Dict[str, Any]:
     return {
         "source": row.get("source") or "local",
         "oracleSyncStatus": row.get("oracle_sync_status"),
-        "kocState": row.get("koc_state") or {},
-        "kocRequest": row.get("koc_request") or {},
+        "hrState": row.get("hr_state") or {},
+        "hrRequest": row.get("hr_request") or {},
     }
 
 
@@ -242,7 +242,7 @@ async def sync_from_approvals(owner_user_id: str) -> None:
         return
     candidates = []
     for row, app in await onboarding_store.applicants(owner_user_id, new_ids):
-        koc = app.get("kocState") or {}
+        hr = app.get("hrState") or {}
         candidates.append(
             {
                 "id": f"onb-{row['id']}",
@@ -251,7 +251,7 @@ async def sync_from_approvals(owner_user_id: str) -> None:
                 "name_ar": "",
                 "position": row.get("job_subtitle") or row.get("job_title") or "",
                 "department": row.get("job_department") or row.get("job_company") or "",
-                "oracle_id": str(koc.get("applicantNumber") or koc.get("personId") or ""),
+                "oracle_id": str(hr.get("applicantNumber") or hr.get("personId") or ""),
                 "hired_at": approved_on(app),
                 "oracle_fields": _oracle_fields(app),
                 "sort_order": -int(_now().timestamp()),

@@ -319,8 +319,8 @@ def _applicant_status(app: Dict[str, Any]) -> Optional[str]:
     return APPLICANT_STATUS.get(str(app.get("status"))) or app.get("aiMatchStatus")
 
 
-def _from_koc(item: Dict[str, Any]) -> bool:
-    return item.get("source") == "koc"
+def _from_hr(item: Dict[str, Any]) -> bool:
+    return item.get("source") == "hr"
 
 
 def applicant_row(app: Dict[str, Any]) -> Dict[str, Any]:
@@ -350,7 +350,7 @@ def applicant_row(app: Dict[str, Any]) -> Dict[str, Any]:
                 _requirement_label(r) for r in posting if requirement_status(r) == NEEDS_REVIEW
             ],
             "AI summary (on the applicant's page)": _short(app.get("aiSummaryText"), SUMMARY_CHARS) or None,
-            "From (not shown on the page)": "KOC's Oracle, brought in by the sync" if _from_koc(app) else None,
+            "From (not shown on the page)": "Oracle's Oracle, brought in by the sync" if _from_hr(app) else None,
         }
     )
 
@@ -378,18 +378,18 @@ def _job_by_status(job: Dict[str, Any]) -> Optional[Dict[str, int]]:
 
 
 def advert_key(job: Dict[str, Any]) -> str:
-    if job.get("kocAdvertId") is not None:
-        return str(job["kocAdvertId"])
-    if (job.get("source") or "local") == "koc":
-        return "koc-none"
+    if job.get("hrAdvertId") is not None:
+        return str(job["hrAdvertId"])
+    if (job.get("source") or "local") == "hr":
+        return "hr-none"
     return "local-" + quote((job.get("campaignTitle") or "").strip().lower() or "untitled", safe="-_.!~*'()")
 
 
 def _advert_name(job: Dict[str, Any]) -> Optional[str]:
     name = (job.get("campaignTitle") or "").strip()
-    number = job.get("kocAdvertId")
+    number = job.get("hrAdvertId")
     if number is not None:
-        return f"{name} (KOC advert {number})" if name else f"KOC advert {number}"
+        return f"{name} (Oracle advert {number})" if name else f"Oracle advert {number}"
     return name or None
 
 
@@ -413,7 +413,7 @@ def advert_row(jobs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         {
             "Advert": _advert_name(first),
             "From (not shown on the page)": (
-                "KOC's Oracle" if _from_koc(first) else "made in this app from an uploaded job announcement"
+                "Oracle's Oracle" if _from_hr(first) else "made in this app from an uploaded job announcement"
             ),
             "Jobs": len(jobs),
             "Applicants": sum(_job_total(j) for j in jobs),
@@ -448,12 +448,12 @@ def job_row(job: Dict[str, Any]) -> Dict[str, Any]:
             "Waiting for review": (job.get("applicantStats") or {}).get("waitingReview") or None,
             "Status": (
                 ("Open" if job["open"] else "Closed")
-                if _from_koc(job) and job.get("open") is not None
+                if _from_hr(job) and job.get("open") is not None
                 else job.get("status")
             ),
             "Created": job.get("createdAt"),
             "From (not shown on the page)": (
-                f"KOC's Oracle (vacancy {job.get('kocVacancyId')})" if _from_koc(job) else None
+                f"Oracle's Oracle (vacancy {job.get('hrVacancyId')})" if _from_hr(job) else None
             ),
         }
     )
@@ -496,11 +496,11 @@ def job_facts(job: Dict[str, Any]) -> Dict[str, Any]:
             "Announcement summary": _short(job.get("extractedSummary"), 2_000) or None,
             "From (not shown on the page)": (
                 (
-                    f"KOC's Oracle (advert {job.get('kocAdvertId')}, vacancy {job.get('kocVacancyId')})"
-                    if job.get("kocAdvertId")
-                    else f"KOC's Oracle (vacancy {job.get('kocVacancyId')}, whose applications name no advert)"
+                    f"Oracle's Oracle (advert {job.get('hrAdvertId')}, vacancy {job.get('hrVacancyId')})"
+                    if job.get("hrAdvertId")
+                    else f"Oracle's Oracle (vacancy {job.get('hrVacancyId')}, whose applications name no advert)"
                 )
-                if _from_koc(job)
+                if _from_hr(job)
                 else None
             ),
         }
@@ -591,8 +591,8 @@ def candidate_facts(candidate: Dict[str, Any]) -> Dict[str, Any]:
                     "Document": name,
                     "File": doc.get("fileName"),
                     "Status": (
-                        "Not received from KOC yet"
-                        if candidate.get("source") == "koc"
+                        "Not received from Oracle yet"
+                        if candidate.get("source") == "hr"
                         else "Not uploaded with the application"
                     )
                     if state == "missing"
@@ -754,7 +754,7 @@ def home_facts(
     )
 
 
-INTRO = """You are {assistant}, helping a user on a page of TalentDesk (KOC's recruitment: General
+INTRO = """You are {assistant}, helping a user on a page of TalentDesk (Oracle's recruitment: General
 Hiring, Local Hiring and Onboarding). THE PAGE below is what the page shows, in its own words, with a few
 details marked "not shown on the page". {page} There are no documents in this chat: answer from THE PAGE, the
 attachments and the conversation, and name the item each answer is about. Nothing can be changed from this chat:
@@ -916,7 +916,7 @@ class JobsChatAdapter(PageChatAdapter):
         return jobs_facts(_run(database.list_jobs(owner_user_id=OWNER_ID, viewer=viewer)))
 
 
-ADVERT_KEY = re.compile(r"\d{1,18}|koc-none|local-[A-Za-z0-9_.!~*'()%-]{1,1000}")
+ADVERT_KEY = re.compile(r"\d{1,18}|hr-none|local-[A-Za-z0-9_.!~*'()%-]{1,1000}")
 
 
 class AdvertChatAdapter(PageChatAdapter):

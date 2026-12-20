@@ -6,32 +6,32 @@ from talentdesk.adapters.outbound.postgres import database
 _MAYBE_APPROVED_SQL = """
     SELECT a.id, a.source, a.oracle_sync_status,
            jsonb_build_object(
-               'applicantStatus', a.koc_state_json -> 'applicantStatus',
-               'lastUpdateDate', a.koc_state_json -> 'lastUpdateDate',
-               'workflow', a.koc_state_json -> 'workflow',
-               'gpaWorkflow', a.koc_state_json -> 'gpaWorkflow'
-           ) AS koc_state,
-           a.koc_request_json AS koc_request
+               'applicantStatus', a.hr_state_json -> 'applicantStatus',
+               'lastUpdateDate', a.hr_state_json -> 'lastUpdateDate',
+               'workflow', a.hr_state_json -> 'workflow',
+               'gpaWorkflow', a.hr_state_json -> 'gpaWorkflow'
+           ) AS hr_state,
+           a.hr_request_json AS hr_request
     FROM applicants a JOIN jobs j ON j.id = a.job_id
     WHERE j.owner_user_id = %s AND (
-        (a.source = 'koc' AND (
-            a.koc_request_json <> '{}'::jsonb
-            OR LOWER(a.koc_state_json ->> 'applicantStatus') = ANY(%s)))
-        OR (COALESCE(a.source, 'local') <> 'koc' AND a.oracle_sync_status IN ('Synced', 'Approved'))
+        (a.source = 'hr' AND (
+            a.hr_request_json <> '{}'::jsonb
+            OR LOWER(a.hr_state_json ->> 'applicantStatus') = ANY(%s)))
+        OR (COALESCE(a.source, 'local') <> 'hr' AND a.oracle_sync_status IN ('Synced', 'Approved'))
     )
 """
 
 _APPLICANTS_SQL = """
     SELECT a.*, j.campaign_title AS job_title, j.subtitle AS job_subtitle, j.company_name AS job_company,
-           j.reference_code AS job_reference, j.bilingual_meta_json ->> 'kocDepartment' AS job_department
+           j.reference_code AS job_reference, j.bilingual_meta_json ->> 'hrDepartment' AS job_department
     FROM applicants a JOIN jobs j ON j.id = a.job_id
     WHERE j.owner_user_id = %s AND a.id = ANY(%s)
 """
 
 _CANDIDATE_SQL = """
     SELECT c.*, a.attachments_json AS app_attachments, a.source AS app_source,
-           a.koc_state_json ->> 'applicantStatus' AS app_oracle_status,
-           j.bilingual_meta_json ->> 'kocDepartment' AS job_department
+           a.hr_state_json ->> 'applicantStatus' AS app_oracle_status,
+           j.bilingual_meta_json ->> 'hrDepartment' AS job_department
     FROM onboarding_candidates c LEFT JOIN applicants a ON a.id = c.applicant_id
     LEFT JOIN jobs j ON j.id = c.job_id
     WHERE c.owner_user_id = %s AND NOT c.dismissed
@@ -40,14 +40,14 @@ _CANDIDATE_SQL = """
 _BRIEF_SQL = """
     SELECT c.id, c.name_en, c.name_ar, c.position, c.department, c.oracle_id, c.hired_at, c.start_date, c.pushed_at,
            c.status, c.documents_json, c.job_id, c.applicant_id, c.sort_order,
-           a.source AS app_source, a.koc_state_json ->> 'applicantStatus' AS app_oracle_status,
+           a.source AS app_source, a.hr_state_json ->> 'applicantStatus' AS app_oracle_status,
            (SELECT jsonb_agg(jsonb_build_object(
                        'id', e -> 'id', 'docType', e -> 'docType', 'required', e -> 'required',
                        'extraFileOf', e -> 'extraFileOf', 'fileUri', e -> 'fileUri'))
               FROM jsonb_array_elements(
                   CASE WHEN jsonb_typeof(a.attachments_json) = 'array' THEN a.attachments_json ELSE '[]'::jsonb END
               ) e) AS app_attachments,
-           j.bilingual_meta_json ->> 'kocDepartment' AS job_department
+           j.bilingual_meta_json ->> 'hrDepartment' AS job_department
     FROM onboarding_candidates c LEFT JOIN applicants a ON a.id = c.applicant_id
     LEFT JOIN jobs j ON j.id = c.job_id
     WHERE c.owner_user_id = %s AND NOT c.dismissed

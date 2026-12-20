@@ -49,7 +49,7 @@ def test_a_differing_field_carries_both_values_and_the_application_field():
 
 ATTACHMENTS = [
     {
-        "id": "koc-civil_id",
+        "id": "hr-civil_id",
         "docType": "civil_id",
         "title": "Civil ID",
         "titleAr": "البطاقة المدنية",
@@ -58,9 +58,9 @@ ATTACHMENTS = [
         "fileUri": "gs://b/civil.pdf",
         "mimeType": "application/pdf",
     },
-    {"id": "koc-passport", "docType": "passport", "title": "Passport", "required": True},
+    {"id": "hr-passport", "docType": "passport", "title": "Passport", "required": True},
     {
-        "id": "koc-resume",
+        "id": "hr-resume",
         "docType": "resume",
         "title": "Resume",
         "required": True,
@@ -69,7 +69,7 @@ ATTACHMENTS = [
         "mimeType": "application/pdf",
     },
     {
-        "id": "koc-cover_letter",
+        "id": "hr-cover_letter",
         "docType": "cover_letter",
         "title": "Cover Letter",
         "required": False,
@@ -77,10 +77,10 @@ ATTACHMENTS = [
         "fileUri": "gs://b/letter.pdf",
     },
     {
-        "id": "koc-file-1",
+        "id": "hr-file-1",
         "docType": "civil_id",
         "title": "Civil ID",
-        "extraFileOf": "koc-civil_id",
+        "extraFileOf": "hr-civil_id",
         "fileName": "back.png",
         "fileUri": "gs://b/back.png",
     },
@@ -90,9 +90,9 @@ ATTACHMENTS = [
 def test_only_the_vacancys_required_documents_are_listed_with_the_files_that_came_in():
     docs = onboarding.required_documents(ATTACHMENTS, [])
     assert [(d["id"], d["state"]) for d in docs] == [
-        ("koc-civil_id", "extracting"),
-        ("koc-passport", "missing"),
-        ("koc-resume", "completed"),
+        ("hr-civil_id", "extracting"),
+        ("hr-passport", "missing"),
+        ("hr-resume", "completed"),
     ]
     assert docs[0]["fileUri"] == "gs://b/civil.pdf" and docs[0]["titleAr"] == "البطاقة المدنية"
     assert docs[1]["fileName"] == "" and docs[1]["fileUri"] == ""
@@ -100,7 +100,7 @@ def test_only_the_vacancys_required_documents_are_listed_with_the_files_that_cam
 
 def test_a_reading_counts_only_for_the_file_it_was_made_from():
     reading = {
-        "id": "koc-civil_id",
+        "id": "hr-civil_id",
         "fileUri": "gs://b/civil.pdf",
         "aiNote": "A civil ID.",
         "extractedFields": [{"key": "civilId", "labelKey": "x", "value": "1"}],
@@ -141,15 +141,15 @@ _STATE = {
 }
 
 
-def _koc(state=None, request=None):
-    return {"source": "koc", "kocState": state or _STATE, "kocRequest": request or {}}
+def _hr(state=None, request=None):
+    return {"source": "hr", "hrState": state or _STATE, "hrRequest": request or {}}
 
 
 def test_an_approval_made_in_oracle_itself_onboards_the_applicant():
     for status in mapping.APPROVED_STATUSES:
-        assert onboarding.approval_stands(_koc(dict(_STATE, applicantStatus=status)))
+        assert onboarding.approval_stands(_hr(dict(_STATE, applicantStatus=status)))
     for status in ("Unsuitable", "Not Selected", "Offer Rejected/Declined", "Active Application"):
-        assert not onboarding.approval_stands(_koc(dict(_STATE, applicantStatus=status)))
+        assert not onboarding.approval_stands(_hr(dict(_STATE, applicantStatus=status)))
     pending = dict(
         _STATE,
         applicantStatus="Active Application",
@@ -161,10 +161,10 @@ def test_an_approval_made_in_oracle_itself_onboards_the_applicant():
             "current": True,
         },
     )
-    assert not onboarding.approval_stands(_koc(pending))
+    assert not onboarding.approval_stands(_hr(pending))
     sent_back = dict(pending, workflow=dict(pending["workflow"], status="Resent"))
-    assert not onboarding.approval_stands(_koc(sent_back))
-    assert onboarding.approval_stands(_koc(dict(pending, applicantStatus="Suitable")))
+    assert not onboarding.approval_stands(_hr(sent_back))
+    assert onboarding.approval_stands(_hr(dict(pending, applicantStatus="Suitable")))
 
 
 def test_only_a_suitable_verdict_a_reviewer_approved_onboards():
@@ -178,18 +178,18 @@ def test_only_a_suitable_verdict_a_reviewer_approved_onboards():
         "parts": {"status": {"outcome": "accepted"}},
     }
     waiting = dict(accepted, role="screener", decision=screened)
-    assert not onboarding.approval_stands(_koc(active, waiting))
+    assert not onboarding.approval_stands(_hr(active, waiting))
     review = {"action": "A", "proposedStatus": "Suitable", "by": "omar@example.com", "at": "2026-12-07T09:00:00+00:00"}
     approved = dict(accepted, role="reviewer", reviewerAction="A", decision=screened, review=review)
-    assert onboarding.approval_stands(_koc(active, approved))
-    assert onboarding.approved_on(_koc(active, approved)) == "Dec 07, 2026"
+    assert onboarding.approval_stands(_hr(active, approved))
+    assert onboarding.approved_on(_hr(active, approved)) == "Dec 07, 2026"
     rejected = dict(approved, proposedStatus="Unsuitable", decision=dict(screened, proposedStatus="Unsuitable"))
-    assert not onboarding.approval_stands(_koc(active, rejected))
+    assert not onboarding.approval_stands(_hr(active, rejected))
     sent_back = dict(
         accepted, role="reviewer", reviewerAction="SB", decision=None, sentBack=dict(screened, screening=screened)
     )
-    assert not onboarding.approval_stands(_koc(active, sent_back))
-    assert onboarding.approval_stands(_koc(dict(active, applicantStatus="Suitable"), sent_back))
+    assert not onboarding.approval_stands(_hr(active, sent_back))
+    assert onboarding.approval_stands(_hr(dict(active, applicantStatus="Suitable"), sent_back))
 
 
 def test_an_applicant_of_the_agents_own_is_onboarded_once_approved_here():

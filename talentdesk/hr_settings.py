@@ -5,10 +5,10 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Mapping, Optional
 
-PREFIX = "KOC_"
+PREFIX = "HR_"
 
-UAT_APIGEE_BASE_URL = "https://api-dev.kockw.com/soa-ext/v1/default/koc.FAIRecruitmentServices.sb.srv0109/REST"
-"""KOC's UAT gateway for SOA service SRV0109; the operation is appended (.../REST/UpdateStatus)."""
+UAT_APIGEE_BASE_URL = "https://api-dev.example.com/soa-ext/v1/default/hr.FAIRecruitmentServices.sb.srv0109/REST"
+"""Oracle's UAT gateway for SOA service SRV0109; the operation is appended (.../REST/UpdateStatus)."""
 
 """Apigee ends a call after 60 seconds with 504 TARGET_READ_TIMEOUT when SOA does not answer (measured 1 Dec 2026)."""
 
@@ -45,7 +45,7 @@ def _float(env: Mapping[str, str], name: str, default: float) -> float:
 
 
 @dataclass(frozen=True)
-class KocSettings:
+class HrSettings:
     source_enabled: bool = False
     bq_project: str = ""
     bq_dataset: str = "HRSilver"
@@ -82,7 +82,7 @@ class KocSettings:
             raise ValueError("The Apigee base URL must use https")
 
     @classmethod
-    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "KocSettings":
+    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "HrSettings":
         env = os.environ if env is None else env
         project = (
             _text(env, PREFIX + "BQ_PROJECT")
@@ -116,7 +116,7 @@ class KocSettings:
         if self.writeback_enabled and not self.screener_id:
             found.append(f"{PREFIX}SCREENER_ID (the Oracle user decisions are sent as) is not set")
         if self.writeback_enabled and not self.source_ready:
-            found.append("Sending decisions needs KOC data switched on too: they are checked against KOC's lists")
+            found.append("Sending decisions needs Oracle data switched on too: they are checked against Oracle's lists")
         return found
 
     @property

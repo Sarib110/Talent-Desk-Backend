@@ -11,7 +11,7 @@ from talentdesk.domain.local_hiring import richtext
 logger = logging.getLogger(__name__)
 
 MAX_ITEMS = 40
-"""The most entries kept of one list (KOC's longest lists have about 15)."""
+"""The most entries kept of one list (Oracle's longest lists have about 15)."""
 
 NO_MATCH = -1
 """A major the model compared with the list and found in none of its entries."""
@@ -19,7 +19,7 @@ NO_MATCH = -1
 _MENTION = re.compile(r"تخصص|speciali[sz]|\bmajors?\b|disciplines?", re.IGNORECASE)
 
 EXTRACT_SYSTEM = (
-    "You read a job vacancy advert of Kuwait Oil Company. List the academic specializations (fields of study, "
+    "You read a job vacancy advert. List the academic specializations (fields of study, "
     "majors) the advert accepts for this vacancy, each exactly as the advert writes it, in its order. Leave out "
     "everything else: degrees, grades, ages, experience, documents, duties. If the advert lists no specializations, "
     'give an empty list. Answer with JSON only: {"specializations": ["...", "..."]}'

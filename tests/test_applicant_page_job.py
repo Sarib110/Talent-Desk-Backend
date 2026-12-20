@@ -7,24 +7,24 @@ USER = AuthenticatedUser(user_id="u1", email="screener@example.com")
 
 JOB = {
     "id": "job-1",
-    "referenceCode": "KOC 100/200",
+    "referenceCode": "Oracle 100/200",
     "campaignTitle": "Engineers 2026 (made up)",
     "campaignTitleAr": "مهندسون 2026",
     "subtitle": "Production Engineer",
     "titleAr": "مهندس إنتاج",
-    "source": "koc",
-    "kocAdvertId": 100,
-    "kocVacancyId": 200,
+    "source": "hr",
+    "hrAdvertId": 100,
+    "hrVacancyId": 200,
     "department": "Production Operations",
     "applicationPeriod": "4 Nov 2026 – 18 Dec 2026",
     "applicationPeriodAr": "2026-11-04 – 2026-12-18",
     "announcementImageUri": None,
     "announcementGenerated": True,
     "requirements": [
-        {"id": "koc-min-gpa", "label": "Minimum GPA 2.5"},
-        {"id": "koc-max-age", "label": "Age must not exceed 36 years"},
+        {"id": "hr-min-gpa", "label": "Minimum GPA 2.5"},
+        {"id": "hr-max-age", "label": "Age must not exceed 36 years"},
     ],
-    "requiredDocuments": [{"id": "koc-civil_id", "title": "Civil ID", "required": True}],
+    "requiredDocuments": [{"id": "hr-civil_id", "title": "Civil ID", "required": True}],
     "applicants": [],
 }
 
@@ -51,9 +51,9 @@ def test_the_page_gets_the_breadcrumb_and_the_advert_sections(monkeypatch):
     job = res["job"]
     assert job["campaignTitle"] == "Engineers 2026 (made up)"
     assert job["subtitle"] == "Production Engineer" and job["titleAr"] == "مهندس إنتاج"
-    assert job["source"] == "koc" and job["kocAdvertId"] == 100
-    assert [r["id"] for r in job["requirements"]] == ["koc-min-gpa", "koc-max-age"]
-    assert [d["id"] for d in job["requiredDocuments"]] == ["koc-civil_id"]
+    assert job["source"] == "hr" and job["hrAdvertId"] == 100
+    assert [r["id"] for r in job["requirements"]] == ["hr-min-gpa", "hr-max-age"]
+    assert [d["id"] for d in job["requiredDocuments"]] == ["hr-civil_id"]
     assert job["hasAnnouncement"] is True
     assert "applicants" not in job and "announcementImageUri" not in job
     assert res["applicant"]["id"] == "app-1"
@@ -73,4 +73,4 @@ def test_a_job_made_in_the_app_without_lists_or_announcement(monkeypatch):
     job = _read(monkeypatch, bare)["job"]
     assert job["requirements"] == [] and job["requiredDocuments"] == []
     assert job["hasAnnouncement"] is False
-    assert job["kocAdvertId"] is None and job["source"] == "local"
+    assert job["hrAdvertId"] is None and job["source"] == "local"

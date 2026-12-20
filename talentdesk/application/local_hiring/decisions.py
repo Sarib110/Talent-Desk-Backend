@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from uuid import uuid4
 
-from talentdesk.application.ports.koc import koc
+from talentdesk.application.ports.hr import hr
 from talentdesk.domain.local_hiring import mapping
 from talentdesk.domain.local_hiring.oracle import (
     ACCEPTED,
@@ -29,7 +29,7 @@ from talentdesk.domain.local_hiring.oracle import (
     WritebackValidationError,
     record_problems,
 )
-from talentdesk.koc_settings import KocSettings
+from talentdesk.hr_settings import HrSettings
 
 logger = logging.getLogger("talentdesk.application.local_hiring.decisions")
 
@@ -48,12 +48,12 @@ COMMENT_LIMIT = 2000
 COMMENT_REQUIRED = "Write a comment before sending the screening verdict."
 REVIEW_COMMENT_REQUIRED = "Write a comment before sending your review."
 EMAIL_REQUIRED = (
-    "Your login has no email address, so Oracle cannot be told who sent this. Sign in with your KOC account."
+    "Your login has no email address, so Oracle cannot be told who sent this. Sign in with your Oracle account."
 )
 OWN_VERDICT = "You sent this screening verdict, so another person has to review it."
 VERDICT_WAITING = "A screening verdict is already waiting for review; a new one can be sent once it is reviewed."
 SCREENER_PANEL_ONLY = (
-    "This applicant is in KOC's Oracle. Use the panel on the applicant's page: a screener sends the screening "
+    "This applicant is in Oracle's Oracle. Use the panel on the applicant's page: a screener sends the screening "
     "verdict (Suitable, Unsuitable or More information needed) with a comment, and another person reviews it."
 )
 
@@ -205,12 +205,14 @@ def gpa_values(data: Mapping[str, Any]) -> GpaValues:
     )
 
 
-def koc_keys(applicant: Mapping[str, Any]) -> Tuple[int, int, int]:
-    if applicant.get("source") != "koc":
-        raise DecisionRefused("Only applicants brought in from KOC's Oracle can be sent to Oracle")
-    keys = (applicant.get("kocAssignmentId"), applicant.get("kocVacancyId"), applicant.get("kocPersonId"))
+def hr_keys(applicant: Mapping[str, Any]) -> Tuple[int, int, int]:
+    if applicant.get("source") != "hr":
+        raise DecisionRefused("Only applicants brought in from Oracle's Oracle can be sent to Oracle")
+    keys = (applicant.get("hrAssignmentId"), applicant.get("hrVacancyId"), applicant.get("hrPersonId"))
     if not all(isinstance(k, int) and not isinstance(k, bool) and k > 0 for k in keys):
-        raise DecisionRefused("The applicant has no KOC assignment, vacancy and person IDs; sync it from Oracle again")
+        raise DecisionRefused(
+            "The applicant has no Oracle assignment, vacancy and person IDs; sync it from Oracle again"
+        )
     return keys  # type: ignore[return-value]
 
 
@@ -219,13 +221,15 @@ def check_status(proposed: str, reason: Optional[str], lookups: Mapping[str, Any
     status = pick(proposed, statuses)
     if status is None:
         raise DecisionRefused(
-            f"{proposed!r} is not one of KOC's statuses ({', '.join(statuses) or 'the list is empty'})"
+            f"{proposed!r} is not one of Oracle's statuses ({', '.join(statuses) or 'the list is empty'})"
         )
     reasons = [r.get("english") for r in lookups.get("unsuitable_reasons") or [] if r.get("english")]
     if _norm(status) == "unsuitable":
         chosen = pick(reason, reasons)
         if chosen is None:
-            raise DecisionRefused("Unsuitable needs a reason from KOC's list of unsuitable reasons (GET /koc/lookups)")
+            raise DecisionRefused(
+                "Unsuitable needs a reason from Oracle's list of unsuitable reasons (GET /hr/lookups)"
+            )
         return status, chosen
     if str(reason or "").strip():
         raise DecisionRefused("A reason goes only with Unsuitable")
@@ -236,7 +240,7 @@ def check_gpa(values: GpaValues, lookups: Mapping[str, Any], *, today: date) -> 
     problems: List[str] = []
     country = pick(values.grad_country, lookups.get("countries") or [])
     if country is None:
-        problems.append(f"gradCountry {values.grad_country!r} is not in KOC's country list")
+        problems.append(f"gradCountry {values.grad_country!r} is not in Oracle's country list")
     university: Optional[str] = None
     if country is not None:
         in_country = [
@@ -247,16 +251,16 @@ def check_gpa(values: GpaValues, lookups: Mapping[str, Any], *, today: date) -> 
         university = pick(values.university, in_country)
         if university is None:
             problems.append(
-                f"university {values.university!r} is not in KOC's university list for {country}"
+                f"university {values.university!r} is not in Oracle's university list for {country}"
                 if in_country
-                else f"KOC's university list has no university in {country}"
+                else f"Oracle's university list has no university in {country}"
             )
     qualification_type = pick(values.qualification_type, lookups.get("qualification_types") or [])
     if qualification_type is None:
-        problems.append(f"qualificationType {values.qualification_type!r} is not in KOC's list")
+        problems.append(f"qualificationType {values.qualification_type!r} is not in Oracle's list")
     category = pick(values.qualification_category, lookups.get("qualification_categories") or [])
     if category is None:
-        problems.append(f"qualificationCategory {values.qualification_category!r} is not in KOC's list")
+        problems.append(f"qualificationCategory {values.qualification_category!r} is not in Oracle's list")
     major: Optional[str] = None
     if category is not None:
         in_category = [
@@ -266,7 +270,7 @@ def check_gpa(values: GpaValues, lookups: Mapping[str, Any], *, today: date) -> 
         ]
         major = pick(values.qualification_major, in_category)
         if major is None:
-            problems.append(f"qualificationMajor {values.qualification_major!r} is not in KOC's list for {category}")
+            problems.append(f"qualificationMajor {values.qualification_major!r} is not in Oracle's list for {category}")
     if values.graduation_date > today:
         problems.append("graduationDate is in the future")
     if problems:
@@ -317,7 +321,7 @@ def read_from_documents(applicant: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def gpa_draft(applicant: Mapping[str, Any], lookups: Mapping[str, Any]) -> Dict[str, Any]:
-    oracle = ((applicant.get("kocState") or {}).get("gpa")) or {}
+    oracle = ((applicant.get("hrState") or {}).get("gpa")) or {}
     values: Dict[str, Any] = {
         "gpa": oracle.get("gpa"),
         "gradCountry": oracle.get("country"),
@@ -426,7 +430,7 @@ def _decision_gpa(
             return None, f"Oracle already has the GPA request sent on {_when(newest)}, waiting for the reviewer"
         if newest is not None and newest.get("reviewer_action") == CONFIRM:
             return None, f"The reviewer approved the GPA request on {_when(newest)}"
-        gpa_state = (((applicant.get("kocState") or {}).get("gpaWorkflow")) or {}).get("status")
+        gpa_state = (((applicant.get("hrState") or {}).get("gpaWorkflow")) or {}).get("status")
         if _norm(gpa_state) == "pending":
             return None, "Oracle already has a GPA request for this applicant waiting for the reviewer"
     draft = gpa_draft(applicant, lookups)
@@ -442,7 +446,7 @@ def _decision_gpa(
     except DecisionRefused as exc:
         if asked:
             raise
-        return None, f"The GPA details do not match KOC's lists: {exc}"
+        return None, f"The GPA details do not match Oracle's lists: {exc}"
 
 
 def plan_decision(
@@ -453,7 +457,7 @@ def plan_decision(
     *,
     today: date,
 ) -> Plan:
-    assignment_id, vacancy_id, person_id = koc_keys(applicant)
+    assignment_id, vacancy_id, person_id = hr_keys(applicant)
     state = mapping.review_state(applicant) or {}
     if state.get("stage") == mapping.STAGE_REVIEW:
         raise NotScreenable(VERDICT_WAITING)
@@ -499,7 +503,7 @@ def _status_to_review(
             action,
             None,
         ), ""
-    workflow = ((applicant.get("kocState") or {}).get("workflow")) or {}
+    workflow = ((applicant.get("hrState") or {}).get("workflow")) or {}
     if (
         _norm(workflow.get("status")) == "pending"
         and workflow.get("current", True)
@@ -525,7 +529,7 @@ def _gpa_to_review(
     row = _waiting_from_app(history, UPDATE_GPA)
     if row is not None:
         return gpa_values(row.get("record_json") or {}).record(person_id, comment=comment, reviewer_action=action), ""
-    gpa_state = (((applicant.get("kocState") or {}).get("gpaWorkflow")) or {}).get("status")
+    gpa_state = (((applicant.get("hrState") or {}).get("gpaWorkflow")) or {}).get("status")
     if _norm(gpa_state) == "pending":
         return (
             None,
@@ -559,7 +563,7 @@ def plan_review(
     today: date,
     reviewer: Optional[str] = None,
 ) -> Plan:
-    assignment_id, vacancy_id, person_id = koc_keys(applicant)
+    assignment_id, vacancy_id, person_id = hr_keys(applicant)
     if review.action not in REVIEWER_ACTIONS:
         raise DecisionRefused("The review action must be A (approve) or SB (send back to screening)")
     state = mapping.review_state(applicant)
@@ -595,7 +599,7 @@ def plan_review(
     return Plan(REVIEWER, proposed, review.action, comment, tuple(calls), tuple(skipped))
 
 
-def preview(plan: Plan, settings: KocSettings, oracle_user: Optional[str] = None) -> Dict[str, Any]:
+def preview(plan: Plan, settings: HrSettings, oracle_user: Optional[str] = None) -> Dict[str, Any]:
     sender = (oracle_user or "").strip() or "(your email)"
     return {
         "role": ROLE_NAMES[plan.role],
@@ -603,7 +607,7 @@ def preview(plan: Plan, settings: KocSettings, oracle_user: Optional[str] = None
         "reviewerAction": plan.reviewer_action,
         "oracleUser": oracle_user or None,
         "requests": [
-            {"part": call.part, **koc.preview_request(settings, call.operation, sender, call.flag, [call.record])}
+            {"part": call.part, **hr.preview_request(settings, call.operation, sender, call.flag, [call.record])}
             for call in plan.calls
         ],
         "skipped": [{"part": part, "reason": why} for part, why in plan.skipped],
@@ -726,7 +730,7 @@ async def submit(
     owner_user_id: str,
     build_plan: PlanBuilder,
     *,
-    settings: KocSettings,
+    settings: HrSettings,
     client: Any,
     store: Any,
     requested_by: Optional[str],
@@ -745,7 +749,7 @@ async def submit(
             raise LookupError("Applicant not found")
         history = await store.request_history(applicant_id)
         plan = build_plan(applicant, history)
-        assignment_id, vacancy_id, person_id = koc_keys(applicant)
+        assignment_id, vacancy_id, person_id = hr_keys(applicant)
         action_id = f"act-{uuid4().hex[:12]}"
         results: Dict[str, PartResult] = {part: PartResult(part, SKIPPED, why) for part, why in plan.skipped}
         for call in plan.calls:
@@ -805,7 +809,7 @@ async def submit(
             and status is not None
             and status.outcome == ACCEPTED
         )
-        previous = applicant.get("kocRequest") or {}
+        previous = applicant.get("hrRequest") or {}
         verdict = ai_verdict(applicant, previous) if (new_decision or sent_back) else previous.get("aiVerdict")
         reviewed = plan.role == REVIEWER and status is not None and status.outcome == ACCEPTED
         step = {"at": at.isoformat(), "by": requested_by, "comment": plan.comment}
@@ -824,7 +828,7 @@ async def submit(
             "note": note,
             "at": at.isoformat(),
             "by": requested_by,
-            "oracleBase": mapping.oracle_fingerprint(applicant.get("kocState") or {}),
+            "oracleBase": mapping.oracle_fingerprint(applicant.get("hrState") or {}),
             "decision": (
                 {"proposedStatus": plan.proposed_status, **step}
                 if new_decision
@@ -864,7 +868,7 @@ async def submit(
             status_fields=status_fields,
         )
         logger.info(
-            "koc.decision applicant=%s role=%s outcome=%s parts=%s",
+            "hr.decision applicant=%s role=%s outcome=%s parts=%s",
             applicant_id,
             state["role"],
             state["outcome"],

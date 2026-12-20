@@ -16,10 +16,10 @@ JOB = {
     "id": "job-1",
     "subtitle": "Production Mechanics Nov24",
     "campaignTitle": "UD-UT Advert. OCT 2024",
-    "referenceCode": "KOC 3754644/64664",
-    "companyName": "Kuwait Oil Company",
+    "referenceCode": "Oracle 3754644/64664",
+    "companyName": "Example Company",
     "applicationPeriod": "Nov 04 – Nov 18, 2024",
-    "requirements": [{"id": "koc-min-gpa", "label": "Minimum GPA 2.00", "rule": "min_gpa: 2.00"}],
+    "requirements": [{"id": "hr-min-gpa", "label": "Minimum GPA 2.00", "rule": "min_gpa: 2.00"}],
 }
 
 
@@ -43,8 +43,8 @@ def _applicant(**overrides):
         "reviewCount": 1,
         "missingCount": 1,
         "requirements": [
-            {"id": "koc-min-gpa", "label": "Minimum GPA 2.00", "value": "GPA 3.20", "passed": True, "severity": "ok"},
-            {"id": "koc-max-age", "label": "Maximum age 36", "value": "Age 23", "passed": False, "severity": "warning"},
+            {"id": "hr-min-gpa", "label": "Minimum GPA 2.00", "value": "GPA 3.20", "passed": True, "severity": "ok"},
+            {"id": "hr-max-age", "label": "Maximum age 36", "value": "Age 23", "passed": False, "severity": "warning"},
             {
                 "id": "__identity_consistency__",
                 "label": "Cross-Document Identity & Consistency Check",
@@ -55,7 +55,7 @@ def _applicant(**overrides):
         ],
         "attachments": [
             {
-                "id": "koc-civil_id",
+                "id": "hr-civil_id",
                 "title": "Civil ID",
                 "status": "Intact",
                 "aiNote": "Valid until 2030",
@@ -64,7 +64,7 @@ def _applicant(**overrides):
                 "required": True,
             },
             {
-                "id": "koc-transcript",
+                "id": "hr-transcript",
                 "title": "Transcript",
                 "status": "Needs review",
                 "aiNote": "Not checked yet",
@@ -72,11 +72,11 @@ def _applicant(**overrides):
                 "fileUri": "gs://b/grades.pdf",
                 "required": True,
             },
-            {"id": "koc-passport", "title": "Passport", "status": "Missing", "aiNote": "Not listed", "required": True},
+            {"id": "hr-passport", "title": "Passport", "status": "Missing", "aiNote": "Not listed", "required": True},
         ],
         "extraAttachments": [
             {
-                "id": "koc-extra-1",
+                "id": "hr-extra-1",
                 "title": "Criminal Status Certificate",
                 "status": "Needs review",
                 "aiNote": "Listed",
@@ -86,12 +86,10 @@ def _applicant(**overrides):
         ],
         "leftFormFields": [{"labelKey": "applicantDetail.form.name", "value": "Jane Doe"}],
         "rightFormFields": [{"labelKey": "applicantDetail.form.gpa", "value": "3.20"}],
-        "extractedDocsData": {
-            "koc-civil_id": {"fileName": "civil.pdf", "extractedFields": {"civilId": "290010112345"}}
-        },
+        "extractedDocsData": {"hr-civil_id": {"fileName": "civil.pdf", "extractedFields": {"civilId": "290010112345"}}},
         "hardcodedChecks": [],
-        "kocState": {},
-        "kocRequest": {},
+        "hrState": {},
+        "hrRequest": {},
     }
     app.update(overrides)
     return app
@@ -189,16 +187,16 @@ def test_the_texts_the_chat_may_change(monkeypatch):
     Page(monkeypatch, _applicant())
     items = {(i.key, i.ref): i for i in ADAPTER.editable_items(SCOPE, "app-1")}
     assert items[("ai_summary", None)].text == "Meets the GPA."
-    assert items[("requirement_status", "koc-max-age")].text == "Needs review"
-    assert items[("requirement_status", "koc-max-age")].label == "Status of requirement 2: Maximum age 36"
-    assert ("document_status", "koc-passport") not in items
-    assert items[("document_note", "koc-passport")].text == "Not listed"
-    assert items[("document_status", "koc-extra-1")].text == "Needs review"
+    assert items[("requirement_status", "hr-max-age")].text == "Needs review"
+    assert items[("requirement_status", "hr-max-age")].label == "Status of requirement 2: Maximum age 36"
+    assert ("document_status", "hr-passport") not in items
+    assert items[("document_note", "hr-passport")].text == "Not listed"
+    assert items[("document_status", "hr-extra-1")].text == "Needs review"
     assert items[("form_value", "applicantDetail.form.gpa")].label == "Form data: GPA"
 
 
-def test_an_applicant_from_koc_keeps_oracles_form_data(monkeypatch):
-    page = Page(monkeypatch, _applicant(source="koc"))
+def test_an_applicant_from_hr_keeps_oracles_form_data(monkeypatch):
+    page = Page(monkeypatch, _applicant(source="hr"))
     assert not [i for i in ADAPTER.editable_items(SCOPE, "app-1") if i.key == "form_value"]
     with pytest.raises(InvalidRequest) as caught:
         ADAPTER.save_text(SCOPE, "app-1", "form_value", "applicantDetail.form.gpa", "3.5")
@@ -208,38 +206,38 @@ def test_an_applicant_from_koc_keeps_oracles_form_data(monkeypatch):
 
 def test_a_requirement_status_saves_the_match_and_the_standing(monkeypatch):
     page = Page(monkeypatch, _applicant())
-    ADAPTER.save_text(SCOPE, "app-1", "requirement_status", "koc-max-age", "met")
+    ADAPTER.save_text(SCOPE, "app-1", "requirement_status", "hr-max-age", "met")
     [saved] = page.saved
-    age = next(r for r in saved["requirements_json"] if r["id"] == "koc-max-age")
+    age = next(r for r in saved["requirements_json"] if r["id"] == "hr-max-age")
     assert (age["passed"], age["severity"]) == (True, "ok")
     assert saved["ai_match_percent"] == 100
     assert (saved["status"], saved["ai_match_status"]) == ("review", "Matching pending documents")
-    ADAPTER.save_text(SCOPE, "app-1", "requirement_status", "koc-min-gpa", "Not met")
+    ADAPTER.save_text(SCOPE, "app-1", "requirement_status", "hr-min-gpa", "Not met")
     assert page.app["status"] == "not_matching" and page.app["aiMatchPercent"] == 50
 
 
 def test_a_decision_sent_to_oracle_keeps_the_applicants_status(monkeypatch):
-    page = Page(monkeypatch, _applicant(kocRequest={"decision": {"proposedStatus": "Suitable"}}))
-    ADAPTER.save_text(SCOPE, "app-1", "requirement_status", "koc-min-gpa", "Not met")
+    page = Page(monkeypatch, _applicant(hrRequest={"decision": {"proposedStatus": "Suitable"}}))
+    ADAPTER.save_text(SCOPE, "app-1", "requirement_status", "hr-min-gpa", "Not met")
     [saved] = page.saved
     assert "status" not in saved and saved["ai_match_percent"] == 0
 
 
 def test_a_document_status_saves_the_counts(monkeypatch):
     page = Page(monkeypatch, _applicant())
-    ADAPTER.save_text(SCOPE, "app-1", "document_status", "koc-transcript", "Intact")
+    ADAPTER.save_text(SCOPE, "app-1", "document_status", "hr-transcript", "Intact")
     [saved] = page.saved
     assert (saved["intact_count"], saved["review_count"], saved["missing_count"]) == (2, 0, 1)
-    transcript = next(a for a in saved["attachments_json"] if a["id"] == "koc-transcript")
+    transcript = next(a for a in saved["attachments_json"] if a["id"] == "hr-transcript")
     assert (transcript["status"], transcript["severity"], transcript["hasConflict"]) == ("Intact", "ok", False)
     with pytest.raises(InvalidRequest) as caught:
-        ADAPTER.save_text(SCOPE, "app-1", "document_status", "koc-passport", "Intact")
+        ADAPTER.save_text(SCOPE, "app-1", "document_status", "hr-passport", "Intact")
     assert "uploaded" in caught.value.detail
 
 
 def test_notes_summary_and_form_values_go_where_the_page_reads_them(monkeypatch):
     page = Page(monkeypatch, _applicant())
-    ADAPTER.save_text(SCOPE, "app-1", "document_note", "koc-extra-1", "Clean record, checked by hand.")
+    ADAPTER.save_text(SCOPE, "app-1", "document_note", "hr-extra-1", "Clean record, checked by hand.")
     assert page.saved[-1].keys() == {"extra_attachments_json"}
     ADAPTER.save_text(SCOPE, "app-1", "ai_summary", None, "Meets every requirement.")
     assert page.saved[-1] == {"ai_summary_text": "Meets every requirement."}
@@ -253,14 +251,14 @@ def test_notes_summary_and_form_values_go_where_the_page_reads_them(monkeypatch)
 def test_a_row_is_its_requirement_or_its_document(monkeypatch):
     Page(monkeypatch, _applicant())
     items = ADAPTER.editable_items(SCOPE, "app-1")
-    row = ADAPTER.row_of(items, "requirement_result", "koc-max-age")
+    row = ADAPTER.row_of(items, "requirement_result", "hr-max-age")
     assert row.name == "requirement 2 of Job requirements"
     assert [(c.title, c.reads) for c in row.columns] == [
         ("Requirement", "Maximum age 36"),
         ("Result", "Age 23"),
         ("Status", "Needs review"),
     ]
-    missing = ADAPTER.row_of(items, "document_note", "koc-passport")
+    missing = ADAPTER.row_of(items, "document_note", "hr-passport")
     assert [(c.title, c.reads, len(c.cells)) for c in missing.columns][1] == ("Status", "Missing", 0)
 
 
@@ -291,9 +289,9 @@ def test_access_and_ids(monkeypatch):
 def test_the_files_in_the_pages_order_with_their_pages(monkeypatch):
     Page(monkeypatch, _applicant())
     assert ADAPTER.documents(SCOPE, "app-1") == [
-        {"document_id": "koc-civil_id", "filename": "civil.pdf", "document_type": "Civil ID"},
-        {"document_id": "koc-transcript", "filename": "grades.pdf", "document_type": "Transcript"},
-        {"document_id": "koc-extra-1", "filename": "record.pdf", "document_type": "Criminal Status Certificate"},
+        {"document_id": "hr-civil_id", "filename": "civil.pdf", "document_type": "Civil ID"},
+        {"document_id": "hr-transcript", "filename": "grades.pdf", "document_type": "Transcript"},
+        {"document_id": "hr-extra-1", "filename": "record.pdf", "document_type": "Criminal Status Certificate"},
     ]
     whole = ADAPTER.documents_text(SCOPE, "app-1")
     assert whole.startswith("FILES:\nDOC1: Civil ID, civil.pdf\nDOC2: Transcript, grades.pdf\nDOC3: Criminal Status")
@@ -311,9 +309,9 @@ def test_the_page_data_names_what_the_page_does_not_show(monkeypatch):
     Page(
         monkeypatch,
         _applicant(
-            source="koc",
-            kocState=state,
-            kocRequest={"oracleBase": oracle_fingerprint(state), "note": "Sent to Oracle as Suitable."},
+            source="hr",
+            hrState=state,
+            hrRequest={"oracleBase": oracle_fingerprint(state), "note": "Sent to Oracle as Suitable."},
         ),
     )
     facts = json.loads(ADAPTER.context(SCOPE, "app-1", "GPA", passages=False))
@@ -321,7 +319,7 @@ def test_the_page_data_names_what_the_page_does_not_show(monkeypatch):
     assert facts["Applicant"]["Status"] == "Waiting for screening"
     assert facts["Job requirements"][0]["Rule (not shown on the page)"] == "min_gpa: 2.00"
     assert facts["Documents"][0]["File"] == "civil.pdf (DOC1)" and facts["Documents"][2]["File"] == "none"
-    assert facts["Oracle (KOC)"]["Oracle's note on the latest request"] == "Sent to Oracle as Suitable."
+    assert facts["Oracle"]["Oracle's note on the latest request"] == "Sent to Oracle as Suitable."
     assert facts["What the document check read from each file (not shown on the page)"] == {
         "Civil ID": {"civilId": "290010112345"}
     }
@@ -344,7 +342,7 @@ def test_an_answer_cites_the_attachment_and_page(monkeypatch):
         store, Turn(record_id="app-1", message="Where does the GPA come from?", user_id="u1", workspace_id=None), llm
     )[-1]
     [citation] = done["citations"]
-    assert (citation["document_id"], citation["filename"], citation["page"]) == ("koc-transcript", "grades.pdf", 1)
+    assert (citation["document_id"], citation["filename"], citation["page"]) == ("hr-transcript", "grades.pdf", 1)
     assert citation["quote"] == "Cumulative GPA 3.20 out of 4.00"
     system, user = llm.messages[0]["content"], llm.messages[1]["content"]
     assert "the recruitment assistant" in system and "Met, Not met or" in system
@@ -359,7 +357,7 @@ def test_a_suggested_status_change_applies_with_what_follows(monkeypatch):
         tool_calls=[
             tool_call(
                 "Marks the age requirement met.",
-                [{"target": "requirement_status", "ref": "koc-max-age", "text": "Met"}],
+                [{"target": "requirement_status", "ref": "hr-max-age", "text": "Met"}],
             )
         ],
     )
@@ -369,7 +367,7 @@ def test_a_suggested_status_change_applies_with_what_follows(monkeypatch):
         user_id="u1",
         workspace_id=None,
         target_key="requirement_status",
-        target_ref="koc-max-age",
+        target_ref="hr-max-age",
     )
     proposal = _run(store, turn, llm)[-1]["proposal"]
     [change] = proposal["changes"]
@@ -378,4 +376,4 @@ def test_a_suggested_status_change_applies_with_what_follows(monkeypatch):
     applied = apply_proposal(ADAPTER, store, SCOPE, "app-1", "u1", proposal["id"], None, False)
     assert applied["status"] == "applied"
     assert page.app["aiMatchPercent"] == 100
-    assert next(r for r in page.app["requirements"] if r["id"] == "koc-max-age")["passed"] is True
+    assert next(r for r in page.app["requirements"] if r["id"] == "hr-max-age")["passed"] is True

@@ -315,7 +315,7 @@ async def _execute_action(
         p["job_id"] = job_id
         p["applicant_id"] = applicant_id
         current = await database.get_applicant(job_id, applicant_id, owner_user_id=owner_user_id)
-        if current is not None and current.get("source") == "koc":
+        if current is not None and current.get("source") == "hr":
             p["approved"] = False
             p["oracle"] = {"badge": None, "note": SCREENER_PANEL_ONLY, "httpStatus": 409}
             return p

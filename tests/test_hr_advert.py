@@ -17,13 +17,13 @@ WORD_HTML = (
 
 JOB = {
     "id": "job-1",
-    "source": "koc",
+    "source": "hr",
     "subtitle": "Production Mechanics Nov24",
     "titleAr": "ميكانيكا إنتاج",
     "campaignTitle": "UD-UT Advert. OCT 2024",
-    "companyName": "Kuwait Oil Company",
-    "companyNameAr": "شركة نفط الكويت",
-    "referenceCode": "KOC 3754644/64664",
+    "companyName": "Example Company",
+    "companyNameAr": "شركة المثال",
+    "referenceCode": "Oracle 3754644/64664",
     "applicationPeriod": "Nov 04, 2024 – Nov 18, 2024",
     "requirementTags": ["Fresher - Diploma", "Grade 12"],
     "requirements": [{"label": "Minimum GPA 2.00", "labelAr": "الحد الأدنى للمعدل التراكمي 2.00"}],
@@ -32,9 +32,9 @@ JOB = {
         {"title": "Personal Photo", "titleAr": "صورة شخصية", "required": False},
     ],
     "extractedSummary": "The first lines of the description.",
-    "kocVacancyId": 64664,
-    "kocAdvertId": 3754644,
-    "kocSyncedAt": "2026-12-09T15:30:00+00:00",
+    "hrVacancyId": 64664,
+    "hrAdvertId": 3754644,
+    "hrSyncedAt": "2026-12-09T15:30:00+00:00",
 }
 
 
@@ -64,11 +64,11 @@ def test_safe_html_drops_scripts_and_markup_inside_text():
 def test_the_sync_keeps_the_whole_description_and_a_plain_summary():
     vacancy = {"VACANCY_ID": 64664, "VACANCY_NAME": "Production Mechanics Nov24", "BRIEF_DESCRIPTION": WORD_HTML}
     job = mapping.job_from_vacancy({"ADVERTISEMENT_ID": 3754644}, vacancy)
-    assert job["kocDescription"] == WORD_HTML.strip()
+    assert job["hrDescription"] == WORD_HTML.strip()
     assert "<" not in job["extractedSummary"] and job["extractedSummary"].startswith("الشروط: • أن يكون")
 
 
-def test_only_koc_vacancies_without_an_uploaded_advert_get_one():
+def test_only_hr_vacancies_without_an_uploaded_advert_get_one():
     assert advert.can_generate(JOB)
     assert not advert.can_generate({**JOB, "announcementImageUri": "gs://b/announcements/a.pdf"})
     assert not advert.can_generate({**JOB, "source": "local"})
@@ -78,7 +78,7 @@ def test_the_advert_html_holds_the_job_and_escapes_it():
     html = advert.advert_html({**JOB, "subtitle": "<b>Mechanics</b>"}, WORD_HTML)
     assert "&lt;b&gt;Mechanics&lt;/b&gt;" in html and "<b>Mechanics</b>" not in html
     for text in (
-        "KOC 3754644/64664",
+        "Oracle 3754644/64664",
         "Nov 04, 2024 – Nov 18, 2024",
         "Minimum GPA 2.00",
         "الحد الأدنى للمعدل التراكمي",
@@ -89,7 +89,6 @@ def test_the_advert_html_holds_the_job_and_escapes_it():
         "اختياري",
         "ميكانيكا إنتاج",
         "Grade 12",
-        "data:image/png",
     ):
         assert text in html
     assert "Bachelor &amp; Master" in html and "color:red" not in html
@@ -163,13 +162,13 @@ def test_the_job_says_when_its_advert_is_built():
         "title_ar": "x",
         "subtitle": "y",
         "campaign_title": "z",
-        "company_name": "KOC",
-        "reference_code": "KOC 1/2",
+        "company_name": "Oracle",
+        "reference_code": "Oracle 1/2",
         "application_period": "Open",
         "requirement_tags": [],
         "status": "In Progress",
         "created_at": "2026-12-09",
-        "source": "koc",
+        "source": "hr",
         "announcement_image_uri": None,
     }
     assert db._format_job(row, [])["announcementGenerated"] is True
@@ -206,7 +205,7 @@ def test_the_announcement_endpoint_serves_the_built_advert(monkeypatch, as_image
     monkeypatch.setattr(db, "get_job_summary", job_summary)
     monkeypatch.setattr(cv_router.local_hiring_store, "job_description", description)
     monkeypatch.setattr(cv_router.advert, "render_pdf", render)
-    user = AuthenticatedUser(user_id="u1", email="someone@kockw.com")
+    user = AuthenticatedUser(user_id="u1", email="someone@example.com")
     response = asyncio.run(cv_router.get_local_hiring_job_announcement_image("job-1", as_image, as_pdf, user))
     assert response.media_type == media and seen["description"] == WORD_HTML
     if media == "image/png":

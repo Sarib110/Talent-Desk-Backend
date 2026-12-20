@@ -6,7 +6,7 @@ from talentdesk.adapters.inbound.http import routes as cv_router
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser
 from talentdesk.adapters.outbound.postgres import database as db
 
-USER = AuthenticatedUser(user_id="u1", email="reviewer@kockw.com")
+USER = AuthenticatedUser(user_id="u1", email="reviewer@example.com")
 
 
 class _Cursor:
@@ -74,9 +74,9 @@ def test_the_dashboard_stamp_joins_its_counts(monkeypatch):
     assert asyncio.run(cv_router.get_dashboard_stamp(USER)) == {"stamp": "s-1"}
 
 
-def test_a_review_preview_reads_none_of_kocs_lists(monkeypatch):
+def test_a_review_preview_reads_none_of_hrs_lists(monkeypatch):
     async def no_lookups(settings):
-        raise AssertionError("a review repeats what the screener sent: it needs none of KOC's lists")
+        raise AssertionError("a review repeats what the screener sent: it needs none of Oracle's lists")
 
     async def applicant(job_id, applicant_id):
         return {"id": applicant_id}
@@ -104,5 +104,5 @@ def test_a_review_preview_reads_none_of_kocs_lists(monkeypatch):
             user=USER,
         )
     )
-    assert result == {"plan": ("plan", "A", "reviewer@kockw.com"), "settings": "settings"}
+    assert result == {"plan": ("plan", "A", "reviewer@example.com"), "settings": "settings"}
     assert "gpaDraft" not in result
