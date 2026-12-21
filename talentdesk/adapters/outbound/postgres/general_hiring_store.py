@@ -133,6 +133,10 @@ async def mark_stale(cur: Any, batch_id: str) -> None:
         UPDATE cvs SET status = %s, error = 'The reading stopped before it finished (the server restarted).',
                updated_at = NOW()
         WHERE batch_id = %s AND status = %s AND COALESCE(processing_at, updated_at) < NOW() - INTERVAL '{STALE_MINUTES} minutes'
+          AND NOT EXISTS (
+              SELECT 1 FROM task_queue t
+              WHERE t.dedupe_key = 'cv.read:' || cvs.id AND t.state IN ('queued', 'running')
+          )
         """,
         (FAILED, batch_id, PROCESSING),
     )

@@ -1,3 +1,10 @@
+import hashlib
+
+
+def prompt_version(template: str) -> str:
+    return hashlib.sha256(template.encode("utf-8")).hexdigest()[:12]
+
+
 CV_EXTRACTION_SYSTEM_PROMPT = """You are an expert recruitment AI extractor.
 Given the full OCR text of a candidate CV (with [PAGE N] markers), extract structured data into valid JSON ONLY.
 
@@ -223,7 +230,6 @@ Return valid JSON ONLY (no markdown fences) with this exact schema:
       "severity": "ok | warning | critical"
     }}
   ],
-  "aiMatchPercent": 85,
   "aiMatchStatus": "Matching | Matching pending documents | Not matching",
   "status": "matching | review | not_matching",
   "aiSummaryText": "1-2 sentence dynamic AI summary of this applicant's eligibility, document validity, any internal conflicts, and missing/failed items."
@@ -349,7 +355,6 @@ Return valid JSON ONLY (no markdown fences) with this exact schema:
       "severity": "ok | warning | critical"
     }}
   ],
-  "aiMatchPercent": 85,
   "aiMatchStatus": "Matching | Matching pending documents | Not matching",
   "status": "matching | review | not_matching",
   "aiSummaryText": "1-2 sentence dynamic AI summary."

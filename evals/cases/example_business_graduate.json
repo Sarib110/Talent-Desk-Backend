@@ -1,0 +1,18 @@
+{
+  "id": "example_business_graduate",
+  "description": "Synthetic transcript: GPA 3.1 in Business. Meets the GPA rule, fails the engineering-degree rule.",
+  "job": {
+    "id": "eval-job",
+    "requirements": [
+      {"id": "req-1", "label": "Minimum cumulative GPA 2.5", "rule": "min_gpa: 2.5"},
+      {"id": "req-2", "label": "Bachelor's degree in an engineering discipline", "rule": "degree: engineering"}
+    ],
+    "requiredDocuments": [
+      {"id": "doc-1", "title": "Academic Transcript", "docType": "transcript", "required": true}
+    ]
+  },
+  "files": ["files/example_transcript.pdf"],
+  "expected": {
+    "requirements": {"req-1": true, "req-2": false}
+  }
+}

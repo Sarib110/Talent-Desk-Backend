@@ -8,6 +8,7 @@ from talentdesk.adapters.inbound.http import routes as cv_router
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser
 from talentdesk.adapters.outbound.postgres import database as db
 from talentdesk.adapters.outbound.postgres import local_hiring_store as hr_store
+from tests.fakes import fake_request
 
 USER = AuthenticatedUser(user_id="u1", email="reviewer@example.com", name="Made-up Reviewer")
 
@@ -50,13 +51,17 @@ def stored(monkeypatch):
 
 def _comment(key, text):
     return asyncio.run(
-        cv_router.comment_on_finding("job-1", "app-1", key, cv_router.FindingCommentRequest(text=text), USER)
+        cv_router.comment_on_finding(
+            "job-1", "app-1", key, cv_router.FindingCommentRequest(text=text), fake_request(), USER
+        )
     )
 
 
 def _verify(key, verified):
     return asyncio.run(
-        cv_router.verify_finding("job-1", "app-1", key, cv_router.FindingVerifyRequest(verified=verified), USER)
+        cv_router.verify_finding(
+            "job-1", "app-1", key, cv_router.FindingVerifyRequest(verified=verified), fake_request(), USER
+        )
     )
 
 

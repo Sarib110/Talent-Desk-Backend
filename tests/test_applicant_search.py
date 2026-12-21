@@ -28,6 +28,6 @@ def test_a_long_search_is_cut_to_the_limit():
     assert pattern == "%" + "x" * SEARCH_MAX_LENGTH + "%"
 
 
-def test_the_search_condition_takes_one_parameter():
-    assert db.APPLICANT_SEARCH_SQL.count("%s") == 1
+def test_the_search_condition_takes_the_pattern_and_the_civil_id_index():
+    assert db.APPLICANT_SEARCH_SQL.count("%s") == 2
     assert "ESCAPE '\\'" in db.APPLICANT_SEARCH_SQL

@@ -5,9 +5,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from talentdesk.adapters.inbound.http.audit import audit_requests
 from talentdesk.adapters.inbound.http.errors import register_error_handlers
 from talentdesk.adapters.inbound.http.routes import router
 from talentdesk.adapters.outbound.postgres.database import init_db
+from talentdesk.application import retention, tasks
 from talentdesk.bootstrap import wire
 
 logger = logging.getLogger("talentdesk")
@@ -16,11 +18,18 @@ logger = logging.getLogger("talentdesk")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     os.makedirs(os.getenv("LOCAL_UPLOAD_DIR", "uploads"), exist_ok=True)
+    worker = None
     try:
         await init_db()
+        if tasks.worker_enabled():
+            worker = tasks.Worker(tasks.concurrency_from_env())
+            worker.start()
+            await retention.schedule()
     except Exception as exc:
         logger.warning("Database initialisation deferred: %s", exc)
     yield
+    if worker:
+        await worker.stop()
 
 
 def create_app() -> FastAPI:
@@ -48,6 +57,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.middleware("http")(audit_requests)
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):

@@ -154,7 +154,9 @@ def test_a_failed_document_check_records_nothing_as_read(monkeypatch, threads):
         doc["status"] == "Needs review" and doc["aiCheckFailed"] is True and doc["fileUri"].startswith("gs://bucket/")
     )
     assert "failed (TimeoutError)" in doc["aiNote"]
-    assert saved["ai_match_percent"] == 40
+    assert saved["requirements"][0]["passed"] is True
+    assert saved["ai_match_percent"] == 100
+    assert saved["ai_provenance"] is None
     assert (
         saved["ai_summary_text"].startswith("The AI check of new.pdf failed")
         and "Earlier summary." in saved["ai_summary_text"]
@@ -238,3 +240,62 @@ def test_an_announcement_the_ai_could_not_read_is_flagged(monkeypatch, threads):
     assert draft["extractionFailed"] is True and "could not read this announcement" in draft["extractedSummary"]
     assert draft["announcementImageUri"].startswith("gs://bucket/")
     assert threads.all_off_loop()
+
+
+TWO_REQ_JOB = {
+    "id": "job-1",
+    "requirements": [
+        {"id": "req-1", "label": "Minimum GPA 2.0"},
+        {"id": "req-2", "label": "Engineering degree"},
+    ],
+    "requiredDocuments": [{"id": "doc-1", "title": "Civil ID", "docType": "civil_id", "required": True}],
+}
+SPLIT_RESULT = [
+    {"id": "req-1", "label": "Minimum GPA 2.0", "value": "GPA 3.1 on transcript", "passed": True},
+    {"id": "req-2", "label": "Engineering degree", "value": "Degree is in Business", "passed": False},
+]
+
+
+def test_a_document_check_scores_from_requirements_not_the_model_number(monkeypatch, threads):
+    reply = {
+        "extractedFields": {"gpa": "3.1"},
+        "documentCheck": {"status": "Intact", "aiNote": "Transcript read"},
+        "evaluatedRequirements": SPLIT_RESULT,
+        "aiMatchPercent": 99,
+    }
+    _model(monkeypatch, threads, reply=reply)
+    saved = _capture(monkeypatch, "update_applicant_after_doc_scan")
+    asyncio.run(
+        engine.scan_and_evaluate_applicant_document(
+            TWO_REQ_JOB, _applicant(), "doc-1", "new.pdf", b"%PDF-1.4", "application/pdf"
+        )
+    )
+    assert saved["ai_match_percent"] == 50
+    provenance = saved["ai_provenance"]
+    assert provenance["source"] == "llm" and provenance["model"] == "test-model"
+    assert provenance["prompt"] == "applicant_document_check" and len(provenance["promptVersion"]) == 12
+
+
+def test_files_are_scored_from_requirements_not_the_model_number(monkeypatch, threads):
+    reply = {
+        "profile": {"name": "Jane Doe", "civilId": "290010112345"},
+        "slotResults": [
+            {"docId": "doc-1", "uploadedFileIndex": 0, "status": "Intact", "extractedFields": {"fullName": "Jane Doe"}}
+        ],
+        "extraDocuments": [],
+        "evaluatedRequirements": SPLIT_RESULT,
+        "aiMatchPercent": 95,
+    }
+    _model(monkeypatch, threads, reply=reply)
+    saved = _capture(monkeypatch, "insert_full_applicant")
+    asyncio.run(engine.create_applicant_from_files(TWO_REQ_JOB, FILES))
+    assert saved["ai_match_percent"] == 50
+    assert saved["ai_provenance"]["source"] == "llm"
+    assert saved["ai_provenance"]["prompt"] == "applicant_batch_extraction"
+
+
+def test_files_the_ai_could_not_read_carry_no_model_provenance(monkeypatch, threads):
+    _model(monkeypatch, threads, error=RuntimeError("model unavailable"))
+    saved = _capture(monkeypatch, "insert_full_applicant")
+    asyncio.run(engine.create_applicant_from_files(TWO_REQ_JOB, FILES))
+    assert saved["ai_provenance"] is None and saved["ai_match_percent"] == 0

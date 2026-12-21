@@ -10,6 +10,7 @@ os.environ.setdefault("JWT_SECRET_KEY", "talentdesk-tests")
 from talentdesk.adapters.inbound.http import local_hiring_routes as routes
 from talentdesk.adapters.inbound.http import routes as cv_router
 from talentdesk.application.local_hiring import decisions
+from tests.fakes import fake_request
 
 USER = SimpleNamespace(email="screener@example.com", user_id="u-1", is_super_user=False)
 NO_EMAIL = SimpleNamespace(email=None, user_id="u-2", is_super_user=False)
@@ -73,7 +74,7 @@ def test_the_one_click_approve_refuses_applicants_from_hr(monkeypatch):
 
     monkeypatch.setattr(cv_router.database, "get_applicant", get_applicant)
     monkeypatch.setattr(cv_router.database, "approve_applicant", approve_applicant)
-    refused = _refused(cv_router.approve_local_hiring_applicant("job-1", "app-1", USER))
+    refused = _refused(cv_router.approve_local_hiring_applicant("job-1", "app-1", fake_request(), USER))
     assert refused.status_code == 409 and refused.detail == decisions.SCREENER_PANEL_ONLY
 
 

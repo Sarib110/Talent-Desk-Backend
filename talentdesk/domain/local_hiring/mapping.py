@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from talentdesk.config import COMPANY_NAME, COMPANY_NAME_AR
+from talentdesk.domain import scoring
 from talentdesk.domain.local_hiring import richtext, wording
 
 SOURCE = "oracle"
@@ -882,7 +883,7 @@ def applicant_from_hr(
     else:
         status, match = "matching", "Matching"
     confirmed = sum(1 for r in requirements if r["passed"])
-    percent = round(100 * confirmed / len(requirements)) if requirements else 0
+    percent = scoring.match_percent(requirements)
 
     required_slots = [a for a in attachments if a.get("required")]
     listed_required = sum(1 for a in required_slots if a["status"] != "Missing")

@@ -13,6 +13,9 @@ from talentdesk.adapters.outbound.gcp_auth import get_credentials
 
 logger = logging.getLogger(__name__)
 
+GEMINI_TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "180") or 180)
+GEMINI_MAX_RETRIES = int(os.getenv("GEMINI_MAX_RETRIES", "6") or 6)
+
 
 def resolve_gcp_project() -> str:
     for key in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "GCP_PROJECT_ID", "PROJECT_ID"):
@@ -56,6 +59,8 @@ class GCPLLMProvider:
             "credentials": vertex_credentials(),
             "project": resolve_gcp_project(),
             "location": location,
+            "timeout": GEMINI_TIMEOUT_SECONDS,
+            "max_retries": GEMINI_MAX_RETRIES,
         }
         if streaming is not None:
             params["streaming"] = streaming

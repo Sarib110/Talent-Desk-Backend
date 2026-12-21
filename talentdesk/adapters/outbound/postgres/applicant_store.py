@@ -4,6 +4,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from talentdesk.adapters.outbound import pii_cipher
 from talentdesk.adapters.outbound.postgres import database
 from talentdesk.adapters.outbound.postgres.connection import get_base_connection
 from talentdesk.config import OWNER_ID
@@ -16,8 +17,23 @@ JSON_COLUMNS = frozenset(
         "left_form_json",
         "right_form_json",
         "attachment_slots",
+        "ai_provenance_json",
+        "extracted_docs_data_json",
     }
 )
+
+
+PII_JSON_COLUMNS = frozenset({"left_form_json", "right_form_json", "extracted_docs_data_json"})
+
+
+def _sealed(columns: Dict[str, Any]) -> Dict[str, Any]:
+    out = {name: pii_cipher.seal_json(value) if name in PII_JSON_COLUMNS else value for name, value in columns.items()}
+    if "civil_id" in out:
+        out["civil_id_index"] = pii_cipher.index(out["civil_id"])
+        out["civil_id"] = pii_cipher.seal(out["civil_id"])
+    if PII_JSON_COLUMNS & set(out) or "civil_id" in out:
+        out["pii_sealed"] = pii_cipher.enabled()
+    return out
 
 
 def _connect() -> Any:
@@ -50,7 +66,7 @@ def update_applicant(applicant_id: str, change: Callable[[Dict[str, Any]], Optio
                 return False
             columns = change(database._format_applicant(row))
             if columns:
-                columns = dict(columns, user_edited_at=datetime.now(timezone.utc))
+                columns = _sealed(dict(columns, user_edited_at=datetime.now(timezone.utc)))
                 sets = ", ".join(f"{name} = %({name})s" for name in columns)
                 params = {name: Jsonb(value) if name in JSON_COLUMNS else value for name, value in columns.items()}
                 conn.execute(

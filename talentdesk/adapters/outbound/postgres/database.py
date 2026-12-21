@@ -13,6 +13,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
 
+from talentdesk.adapters.outbound import pii_cipher
 from talentdesk.config import COMPANY_NAME, OWNER_ID
 from talentdesk.domain.local_hiring.filters import MATCH_FILTERS, SEARCH_MAX_LENGTH, STAGE_FILTERS
 
@@ -453,6 +454,13 @@ async def init_db() -> None:
         await cur.execute(
             "ALTER TABLE onboarding_candidates ADD COLUMN IF NOT EXISTS dismissed BOOLEAN NOT NULL DEFAULT FALSE;"
         )
+        await cur.execute("ALTER TABLE applicants ADD COLUMN IF NOT EXISTS ai_provenance_json JSONB;")
+        await cur.execute("ALTER TABLE applicants ADD COLUMN IF NOT EXISTS civil_id_index TEXT;")
+        await cur.execute("ALTER TABLE applicants ADD COLUMN IF NOT EXISTS pii_sealed BOOLEAN NOT NULL DEFAULT FALSE;")
+        await cur.execute(
+            "CREATE INDEX IF NOT EXISTS ix_applicants_civil_id_index ON applicants (civil_id_index) "
+            "WHERE civil_id_index IS NOT NULL;"
+        )
         await local_hiring_store.ensure_schema(cur)
         from talentdesk.adapters.outbound.postgres import general_hiring_store
 
@@ -463,6 +471,11 @@ async def init_db() -> None:
         from talentdesk.adapters.outbound.postgres import chat_store
 
         await chat_store.ensure_schema(cur)
+        from talentdesk.adapters.outbound.postgres import audit_store, retention_store, task_queue_store
+
+        await audit_store.ensure_schema(cur)
+        await task_queue_store.ensure_schema(cur)
+        await retention_store.ensure_schema(cur)
 
         await cur.execute("CREATE INDEX IF NOT EXISTS idx_batches_owner_sort ON batches (owner_user_id, sort_order);")
         await cur.execute("CREATE INDEX IF NOT EXISTS idx_cvs_batch_sort ON cvs (batch_id, sort_order);")
@@ -480,6 +493,48 @@ async def init_db() -> None:
     if filled:
         logger.info("screening stage set for %s Oracle applicants", filled)
     await seed_if_empty()
+    pii_cipher.warn_if_disabled()
+    sealed = await seal_stored_pii()
+    if sealed:
+        logger.info("encrypted the civil IDs and ID numbers of %s stored applicants", sealed)
+
+
+SEAL_BATCH = 200
+
+
+async def seal_stored_pii(rotate: bool = False) -> int:
+    if not pii_cipher.enabled():
+        return 0
+    change = pii_cipher.rotate if rotate else pii_cipher.seal
+    change_json = pii_cipher.rotate_json if rotate else pii_cipher.seal_json
+    done, after = 0, ""
+    while True:
+        async with get_db_cursor() as cur:
+            await cur.execute(
+                "SELECT id, civil_id, left_form_json, right_form_json, extracted_docs_data_json "
+                "FROM applicants WHERE id > %s" + ("" if rotate else " AND NOT pii_sealed") + " "
+                "ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED",
+                (after, SEAL_BATCH),
+            )
+            rows = await cur.fetchall()
+            for r in rows:
+                await cur.execute(
+                    "UPDATE applicants SET civil_id = %s, civil_id_index = %s, left_form_json = %s::jsonb, "
+                    "right_form_json = %s::jsonb, extracted_docs_data_json = %s::jsonb, pii_sealed = TRUE "
+                    "WHERE id = %s",
+                    (
+                        change(r["civil_id"]),
+                        pii_cipher.index(r["civil_id"]),
+                        json.dumps(change_json(r["left_form_json"] or [])),
+                        json.dumps(change_json(r["right_form_json"] or [])),
+                        json.dumps(change_json(r["extracted_docs_data_json"] or {})),
+                        r["id"],
+                    ),
+                )
+        if not rows:
+            return done
+        done += len(rows)
+        after = rows[-1]["id"]
 
 
 async def seed_if_empty() -> None:
@@ -1284,8 +1339,8 @@ _MATCH_COUNT = {
 _STAGE_COUNT = {"screening": "toScreen", "review": "toReview", "sentBack": "sentBack", "done": "reviewed"}
 
 APPLICANT_SEARCH_SQL = (
-    "concat_ws(' ', name, civil_id, specialization, institution, id, hr_assignment_id::text, hr_person_id::text, "
-    "hr_state_json->>'applicantNumber') ILIKE %s ESCAPE '\\'"
+    "(concat_ws(' ', name, civil_id, specialization, institution, id, hr_assignment_id::text, hr_person_id::text, "
+    "hr_state_json->>'applicantNumber') ILIKE %s ESCAPE '\\' OR civil_id_index = %s)"
 )
 
 
@@ -1438,7 +1493,7 @@ async def get_job(
                 params.extend(keys)
         if pattern:
             where += f" AND {APPLICANT_SEARCH_SQL}"
-            params.append(pattern)
+            params.extend([pattern, pii_cipher.index(q) or ""])
         counted: Optional[int] = None
         if pattern or (match and stage):
             await cur.execute(f"SELECT COUNT(*) AS n FROM applicants a {where}", params)
@@ -1642,7 +1697,7 @@ async def export_applicant_rows(owner_user_id: str = OWNER_ID, visible: Optional
                 r["reference_code"],
                 r["campaign_title"],
                 r["name"],
-                r["civil_id"],
+                pii_cipher.unseal(r["civil_id"]),
                 r["specialization"],
                 r["institution"],
                 r["gpa"],
@@ -1726,11 +1781,11 @@ async def create_job(data: Dict[str, Any], owner_user_id: str = OWNER_ID) -> Dic
 
 def _format_applicant(a: Dict[str, Any]) -> Dict[str, Any]:
     attachments = a["attachments_json"] or []
-    extra_docs = a.get("extracted_docs_data_json") or {}
+    extra_docs = pii_cipher.unseal_json(a.get("extracted_docs_data_json") or {})
     out = {
         "id": a["id"],
         "name": a["name"],
-        "civilId": a["civil_id"],
+        "civilId": pii_cipher.unseal(a["civil_id"]),
         "specialization": a["specialization"],
         "institution": a["institution"],
         "gpa": a["gpa"],
@@ -1750,8 +1805,8 @@ def _format_applicant(a: Dict[str, Any]) -> Dict[str, Any]:
         "aiSummaryText": a.get("ai_summary_text") or "",
         "requirements": a["requirements_json"] or [],
         "attachments": attachments,
-        "leftFormFields": a["left_form_json"] or [],
-        "rightFormFields": a["right_form_json"] or [],
+        "leftFormFields": pii_cipher.unseal_json(a["left_form_json"] or []),
+        "rightFormFields": pii_cipher.unseal_json(a["right_form_json"] or []),
         "extractedDocsData": extra_docs,
         "hardcodedChecks": extra_docs.get("__hardcodedChecks") or [],
         "extraAttachments": a.get("extra_attachments_json") or [],
@@ -1762,6 +1817,7 @@ def _format_applicant(a: Dict[str, Any]) -> Dict[str, Any]:
         "hrState": a.get("hr_state_json") or {},
         "hrRequest": a.get("hr_request_json") or {},
         "findingReviews": a.get("finding_reviews_json") or {},
+        "aiProvenance": a.get("ai_provenance_json"),
     }
     if out["source"] == "hr":
         from talentdesk.domain.local_hiring import mapping
@@ -1919,15 +1975,15 @@ async def create_applicant(
              oracle_sync_status, oracle_sync_time, attachment_slots, attached_count, total_attachments,
              ai_match_percent, ai_match_status, status, intact_count, review_count, missing_count,
              ai_summary_key, ai_summary_text, requirements_json, attachments_json,
-             left_form_json, right_form_json, extracted_docs_data_json, sort_order)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s)
+             left_form_json, right_form_json, extracted_docs_data_json, sort_order, civil_id_index, pii_sealed)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s,%s)
             RETURNING *
             """,
             (
                 app_id,
                 job_id,
                 name,
-                civil_id,
+                pii_cipher.seal(civil_id),
                 spec,
                 inst,
                 gpa,
@@ -1947,10 +2003,12 @@ async def create_applicant(
                 "Awaiting required document uploads for automated eligibility and expiry verification.",
                 json.dumps(init_reqs),
                 json.dumps(init_attachments),
-                json.dumps(left_form),
-                json.dumps(right_form),
+                json.dumps(pii_cipher.seal_json(left_form)),
+                json.dumps(pii_cipher.seal_json(right_form)),
                 json.dumps({}),
                 next_sort,
+                pii_cipher.index(civil_id),
+                pii_cipher.enabled(),
             ),
         )
         created = await cur.fetchone()
@@ -1982,6 +2040,7 @@ async def insert_full_applicant(
     right_form_fields: List[Dict[str, Any]],
     extracted_docs_data: Dict[str, Any],
     extra_attachments: Optional[List[Dict[str, Any]]] = None,
+    ai_provenance: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     now_str = datetime.now(timezone.utc).strftime("%b %d, %Y")
     async with get_db_cursor() as cur:
@@ -1997,15 +2056,16 @@ async def insert_full_applicant(
              oracle_sync_status, oracle_sync_time, attachment_slots, attached_count, total_attachments,
              ai_match_percent, ai_match_status, status, intact_count, review_count, missing_count,
              ai_summary_key, ai_summary_text, requirements_json, attachments_json,
-             left_form_json, right_form_json, extracted_docs_data_json, extra_attachments_json, sort_order)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s)
+             left_form_json, right_form_json, extracted_docs_data_json, extra_attachments_json, sort_order,
+             ai_provenance_json, civil_id_index, pii_sealed)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s::jsonb,%s,%s)
             RETURNING *
             """,
             (
                 app_id,
                 job_id,
                 name,
-                civil_id,
+                pii_cipher.seal(civil_id),
                 specialization,
                 institution,
                 gpa,
@@ -2025,11 +2085,14 @@ async def insert_full_applicant(
                 ai_summary_text,
                 json.dumps(requirements),
                 json.dumps(attachments),
-                json.dumps(left_form_fields),
-                json.dumps(right_form_fields),
-                json.dumps(extracted_docs_data),
+                json.dumps(pii_cipher.seal_json(left_form_fields)),
+                json.dumps(pii_cipher.seal_json(right_form_fields)),
+                json.dumps(pii_cipher.seal_json(extracted_docs_data)),
                 json.dumps(extra_attachments or []),
                 next_sort,
+                json.dumps(ai_provenance) if ai_provenance else None,
+                pii_cipher.index(civil_id),
+                pii_cipher.enabled(),
             ),
         )
         created = await cur.fetchone()
@@ -2060,6 +2123,7 @@ async def update_applicant_after_doc_scan(
     left_form_fields: List[Dict[str, Any]],
     right_form_fields: List[Dict[str, Any]],
     extracted_docs_data: Dict[str, Any],
+    ai_provenance: Optional[Dict[str, Any]] = None,
     owner_user_id: str = OWNER_ID,
 ) -> Optional[Dict[str, Any]]:
     async with get_db_cursor() as cur:
@@ -2085,14 +2149,17 @@ async def update_applicant_after_doc_scan(
                 attachments_json = %s::jsonb,
                 left_form_json = %s::jsonb,
                 right_form_json = %s::jsonb,
-                extracted_docs_data_json = %s::jsonb
+                extracted_docs_data_json = %s::jsonb,
+                ai_provenance_json = %s::jsonb,
+                civil_id_index = %s,
+                pii_sealed = %s
             FROM jobs j
             WHERE a.job_id = j.id AND a.job_id = %s AND a.id = %s AND j.owner_user_id = %s
             RETURNING a.*
             """,
             (
                 name,
-                civil_id,
+                pii_cipher.seal(civil_id),
                 specialization,
                 institution,
                 gpa,
@@ -2108,9 +2175,12 @@ async def update_applicant_after_doc_scan(
                 ai_summary_text,
                 json.dumps(requirements),
                 json.dumps(attachments),
-                json.dumps(left_form_fields),
-                json.dumps(right_form_fields),
-                json.dumps(extracted_docs_data),
+                json.dumps(pii_cipher.seal_json(left_form_fields)),
+                json.dumps(pii_cipher.seal_json(right_form_fields)),
+                json.dumps(pii_cipher.seal_json(extracted_docs_data)),
+                json.dumps(ai_provenance) if ai_provenance else None,
+                pii_cipher.index(civil_id),
+                pii_cipher.enabled(),
                 job_id,
                 applicant_id,
                 owner_user_id,

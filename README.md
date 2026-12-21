@@ -216,7 +216,27 @@ Copy `.env.example` to `.env`. The main settings:
 | `TEAM_ACCESS`, `TEAM_ADMINS`, `SUPER_USER_EMAILS` | Hiring team access and administrators |
 | `CHAT_MODEL`, `PRO_MODEL` | Default LLM models |
 | `HR_*` | Oracle data source and decision write-back |
+| `PII_ENCRYPTION_KEYS`, `PII_INDEX_KEY` | Encrypt civil IDs and passport numbers at rest (first key encrypts, all decrypt) |
+| `RETENTION_DAYS` | Daily purge of non-hired local data untouched this many days (`0` = off) |
+| `TASK_WORKER_ENABLED`, `TASK_WORKER_CONCURRENCY` | Background task worker |
+| `GEMINI_TIMEOUT_SECONDS`, `GEMINI_MAX_RETRIES` | Model call timeout and retries |
 | `CORS_ORIGINS`, `SHOW_DOCS`, `PORT`, `WORKERS` | Server settings |
+
+### Trust and operations
+
+- **AI match score.** Always counted from the evaluated requirements (`domain/scoring.py`), never taken from the
+  model's own number. Each applicant stores `aiProvenance`: source (`llm`, `oracle_rules` or `manual`), model, prompt,
+  prompt version (a hash of the prompt text) and scoring version.
+- **Eval set.** `python evals/run_eval.py` checks the applicant AI against labelled cases in `evals/cases/` and fails
+  below `--min-accuracy` or above `--max-false-passes`. Keep real CVs in `evals/cases/private/` (git-ignored). Run it
+  before changing a prompt or a model.
+- **Audit trail.** Every change through `/api` goes to the append-only `audit_log` table (a trigger refuses updates
+  and deletes), with before/after values for deletes, edits, approvals, findings, onboarding and team changes. IDs are
+  masked. Admins read it at `GET /api/audit`.
+- **Personal data.** With `PII_ENCRYPTION_KEYS` set, civil IDs and passport numbers are encrypted at rest and existing
+  rows are encrypted at startup. Civil-ID search matches the full number. Set `PII_INDEX_KEY` before rotating keys.
+- **Background work.** CV reads, requirement rechecks and the retention purge run from a Postgres queue (`task_queue`)
+  with retries, backoff and leases, so they survive restarts and run safely on several workers.
 
 ## Testing
 
@@ -225,6 +245,14 @@ pytest -q
 ```
 
 Tests run without a database or cloud account. Ports are bound to in-memory fakes in `tests/conftest.py`.
+
+To also run the Postgres integration tests, point `TALENTDESK_TEST_DATABASE_URL` at a throwaway database (its
+`public` schema is dropped):
+
+```bash
+docker run -d --rm --name talentdesk-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=talentdesk -p 55432:5432 postgres:16-alpine
+TALENTDESK_TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/talentdesk pytest -q
+```
 
 ## Deployment
 

@@ -71,3 +71,40 @@ class ScriptedStreamLLM:
             return AIMessage(content=json.dumps(self.follow_ups))
         self.retried_with = messages
         return self.retry if self.retry is not None else AIMessage(content="")
+
+
+class MemoryAuditLog:
+    def __init__(self):
+        self.entries = []
+
+    async def record(self, entry):
+        self.entries.append(dict(entry, id=len(self.entries) + 1))
+
+    async def history(self, *, entity_type=None, entity_id=None, parent_id=None, actor=None, before_id=None, limit=100):
+        rows = [
+            e
+            for e in reversed(self.entries)
+            if (entity_type is None or e["entity_type"] == entity_type)
+            and (entity_id is None or e["entity_id"] == entity_id)
+            and (parent_id is None or e["parent_id"] == parent_id)
+            and (actor is None or e["actor"] == actor)
+            and (before_id is None or e["id"] < before_id)
+        ]
+        return rows[:limit]
+
+
+def fake_request(method="POST", path="/api/test"):
+    from starlette.requests import Request
+
+    return Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "root_path": "",
+        }
+    )

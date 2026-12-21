@@ -9,10 +9,12 @@ from pathlib import Path
 from typing import List, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
+from talentdesk.adapters.inbound.http import audit as audit_trail
+from talentdesk.adapters.inbound.http.audit_routes import router as audit_router
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser, get_current_user
 from talentdesk.adapters.inbound.http.chat import build_talk_router
 from talentdesk.adapters.inbound.http.dependencies import team_guard
@@ -41,7 +43,7 @@ from talentdesk.application.ports.documents import advert, conversion
 from talentdesk.application.ports.persistence import database, general_hiring_store, local_hiring_store
 from talentdesk.application.ports.storage import files as storage
 from talentdesk.config import OWNER_ID, SUPPORTED_EXTENSIONS
-from talentdesk.domain import file_types
+from talentdesk.domain import audit, file_types
 from talentdesk.domain.local_hiring.filters import MATCH_FILTERS, SEARCH_MAX_LENGTH, STAGE_FILTERS
 
 router = APIRouter(prefix="/api", tags=["talentdesk"], dependencies=[Depends(team_guard)])
@@ -309,7 +311,7 @@ async def update_batch_position(
         or after["minExperience"] != before["minExperience"]
         or after["designation"] != before["designation"]
     ):
-        general_hiring.start_recheck(batch_id, position_id=position_id)
+        await general_hiring.start_recheck(batch_id, position_id=position_id)
     return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
 
 
@@ -338,7 +340,7 @@ async def move_batch_candidate(
     await _general_batch_or_404(batch_id, user)
     if not await general_hiring_store.move_candidate(batch_id, cv_id, req.position_id):
         raise HTTPException(status_code=404, detail="Candidate or position not found")
-    general_hiring.start_recheck(batch_id, cv_ids=[cv_id])
+    await general_hiring.start_recheck(batch_id, cv_ids=[cv_id])
     return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
 
 
@@ -444,13 +446,26 @@ async def update_cv_field(
     batch_id: str,
     cv_id: str,
     req: UpdateCvFieldRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await database.get_cv_review(batch_id, cv_id, _uid(user))
     updated = await database.update_cv_field(
         batch_id, cv_id, req.section_id, req.field_key, req.value, owner_user_id=_uid(user)
     )
     if not updated:
         raise HTTPException(status_code=404, detail="CV not found")
+    field = {"section": req.section_id, "field": req.field_key}
+    await audit_trail.record(
+        request,
+        user,
+        "cv.field_edited",
+        entity_type="cv",
+        entity_id=cv_id,
+        parent_id=batch_id,
+        before={**field, "value": audit.section_field((current or {}).get("sections"), req.section_id, req.field_key)},
+        after={**field, "value": req.value},
+    )
     return updated
 
 
@@ -488,10 +503,15 @@ async def highlight_cv_section(
 @router.delete("/batches/{batch_id}")
 async def delete_batch(
     batch_id: str,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await database.get_batch_detail(batch_id, _uid(user))
     if not await database.delete_batch(batch_id, owner_user_id=_uid(user)):
         raise HTTPException(status_code=404, detail="Batch not found")
+    snapshot = audit.compact(current, audit.BATCH_KEYS) or {"id": batch_id}
+    snapshot["cvCount"] = len((current or {}).get("cvs") or [])
+    await audit_trail.record(request, user, "batch.deleted", entity_type="batch", entity_id=batch_id, before=snapshot)
     await asyncio.to_thread(storage.delete_prefix, f"batches/{batch_id}")
     return {"deleted": True, "id": batch_id}
 
@@ -500,11 +520,22 @@ async def delete_batch(
 async def delete_batch_cv(
     batch_id: str,
     cv_id: str,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await database.get_cv_review(batch_id, cv_id, _uid(user))
     deleted = await database.delete_cv(batch_id, cv_id, owner_user_id=_uid(user))
     if deleted is None:
         raise HTTPException(status_code=404, detail="CV not found")
+    await audit_trail.record(
+        request,
+        user,
+        "cv.deleted",
+        entity_type="cv",
+        entity_id=cv_id,
+        parent_id=batch_id,
+        before=audit.compact(current, audit.CV_KEYS) or {"id": cv_id},
+    )
     await asyncio.to_thread(storage.delete_uri, deleted.get("pdfUri"))
     return {"deleted": True, "id": cv_id}
 
@@ -661,11 +692,16 @@ async def get_local_hiring_job(
 @router.delete("/jobs/{job_id}")
 async def delete_local_hiring_job(
     job_id: str,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await database.get_job_summary(job_id, owner_user_id=_uid(user))
     deleted = await database.delete_job(job_id, owner_user_id=_uid(user))
     if not deleted:
         raise HTTPException(status_code=404, detail="Job not found")
+    snapshot = audit.compact(current, audit.JOB_KEYS) or {"id": job_id}
+    snapshot["applicantStats"] = (current or {}).get("applicantStats")
+    await audit_trail.record(request, user, "job.deleted", entity_type="job", entity_id=job_id, before=snapshot)
     await asyncio.to_thread(storage.delete_prefix, f"applicants/{job_id}")
     await asyncio.to_thread(storage.delete_uri, deleted.get("announcementImageUri"))
     extraction.forget_cached_locations(f"applicants/{job_id}/")
@@ -1028,6 +1064,7 @@ async def get_local_hiring_applicant_document_highlights(
 async def approve_local_hiring_applicant(
     job_id: str,
     applicant_id: str,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     current = await database.get_applicant(job_id, applicant_id, owner_user_id=_uid(user))
@@ -1038,6 +1075,19 @@ async def approve_local_hiring_applicant(
     updated = await database.approve_applicant(job_id, applicant_id, owner_user_id=_uid(user))
     if not updated:
         raise HTTPException(status_code=404, detail="Applicant not found")
+    before, after = audit.changes(
+        audit.compact(current, audit.APPLICANT_KEYS), audit.compact(updated, audit.APPLICANT_KEYS)
+    )
+    await audit_trail.record(
+        request,
+        user,
+        "applicant.approved",
+        entity_type="applicant",
+        entity_id=applicant_id,
+        parent_id=job_id,
+        before=before,
+        after=after,
+    )
     return {"applicant": updated}
 
 
@@ -1087,6 +1137,7 @@ async def comment_on_finding(
     applicant_id: str,
     key: str,
     body: FindingCommentRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     text = (body.text or "").strip()
@@ -1104,6 +1155,15 @@ async def comment_on_finding(
     updated = await database.update_finding_review(job_id, applicant_id, key, add, owner_user_id=_uid(user))
     if not updated:
         raise HTTPException(status_code=404, detail="Applicant not found")
+    await audit_trail.record(
+        request,
+        user,
+        "finding.commented",
+        entity_type="applicant",
+        entity_id=applicant_id,
+        parent_id=job_id,
+        details={"finding": key, "commentId": comment["id"], "text": text},
+    )
     return {"applicant": updated}
 
 
@@ -1113,6 +1173,7 @@ async def verify_finding(
     applicant_id: str,
     key: str,
     body: FindingVerifyRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     await _finding_target(job_id, applicant_id, key, user)
@@ -1125,6 +1186,15 @@ async def verify_finding(
     updated = await database.update_finding_review(job_id, applicant_id, key, set_mark, owner_user_id=_uid(user))
     if not updated:
         raise HTTPException(status_code=404, detail="Applicant not found")
+    await audit_trail.record(
+        request,
+        user,
+        "finding.verified" if body.verified else "finding.unverified",
+        entity_type="applicant",
+        entity_id=applicant_id,
+        parent_id=job_id,
+        details={"finding": key, "verified": body.verified},
+    )
     return {"applicant": updated}
 
 
@@ -1132,11 +1202,22 @@ async def verify_finding(
 async def delete_local_hiring_applicant(
     job_id: str,
     applicant_id: str,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await database.get_applicant(job_id, applicant_id, owner_user_id=_uid(user))
     deleted = await database.delete_applicant(job_id, applicant_id, owner_user_id=_uid(user))
     if not deleted:
         raise HTTPException(status_code=404, detail="Applicant not found")
+    await audit_trail.record(
+        request,
+        user,
+        "applicant.deleted",
+        entity_type="applicant",
+        entity_id=applicant_id,
+        parent_id=job_id,
+        before=audit.compact(current, audit.APPLICANT_KEYS) or {"id": applicant_id},
+    )
     await asyncio.to_thread(storage.delete_prefix, f"applicants/{job_id}/{applicant_id}")
     extraction.forget_cached_locations(f"applicants/{job_id}/{applicant_id}/")
     return {"deleted": True, "id": applicant_id}
@@ -1193,21 +1274,40 @@ async def get_onboarding_document_file(
 async def resolve_onboarding_discrepancy(
     candidate_id: str,
     req: ResolveDiscrepancyRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
     cand = await onboarding.resolve_discrepancy(candidate_id, req.doc_id, req.field_key, req.choice, _uid(user))
     if not cand:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit_trail.record(
+        request,
+        user,
+        "onboarding.discrepancy_resolved",
+        entity_type="onboarding_candidate",
+        entity_id=candidate_id,
+        details={"document": req.doc_id, "field": req.field_key, "choice": req.choice},
+    )
     return cand
 
 
 @router.delete("/onboarding/candidates/{candidate_id}")
 async def delete_onboarding_candidate(
     candidate_id: str,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await onboarding.get_candidate(candidate_id, _uid(user), read=False)
     if not await database.delete_onboarding_candidate(candidate_id, owner_user_id=_uid(user)):
         raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit_trail.record(
+        request,
+        user,
+        "onboarding.candidate_deleted",
+        entity_type="onboarding_candidate",
+        entity_id=candidate_id,
+        before=audit.compact(current, audit.CANDIDATE_KEYS) or {"id": candidate_id},
+    )
     return {"deleted": True, "id": candidate_id}
 
 
@@ -1219,14 +1319,25 @@ class StartDateRequest(BaseModel):
 async def set_onboarding_start_date(
     candidate_id: str,
     req: StartDateRequest,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
+    current = await onboarding.get_candidate(candidate_id, _uid(user), read=False)
     try:
         cand = await onboarding.set_start_date(candidate_id, _uid(user), req.startDate)
     except onboarding.OnboardingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not cand:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    await audit_trail.record(
+        request,
+        user,
+        "onboarding.start_date_set",
+        entity_type="onboarding_candidate",
+        entity_id=candidate_id,
+        before={"startDate": (current or {}).get("startDate")},
+        after={"startDate": cand.get("startDate")},
+    )
     return cand
 
 
@@ -1253,6 +1364,7 @@ async def get_chat_history(
 
 
 router.include_router(local_hiring_router)
+router.include_router(audit_router)
 
 
 router.include_router(build_talk_router(ApplicantChatAdapter(), scope="applicants"))

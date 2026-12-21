@@ -9,9 +9,10 @@ import re
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
+from talentdesk.application import tasks
 from talentdesk.application.ports.documents import conversion, pdf_reader
 from talentdesk.application.ports.llm import model_name
 from talentdesk.application.ports.persistence import general_hiring_store
@@ -26,7 +27,6 @@ logger = logging.getLogger("talentdesk.application.general_hiring")
 NOT_STATED = workbook.NOT_STATED
 DEFAULT_POSITION = "General position"
 TEXT_LIMIT = max(20000, int(os.getenv("EXTRACTION_TEXT_LIMIT", "400000") or 400000))
-_CONCURRENCY = max(1, int(os.getenv("EXTRACTION_CONCURRENCY", "3") or 3))
 
 ROLE_LABELS = dict(workbook.DEFAULT_COLUMNS)
 ROLE_LABELS.update({"dateOfBirth": "Date of Birth", "email": "Email", "phone": "Phone", "section": "Section"})
@@ -123,7 +123,7 @@ async def create_from_upload(files: Sequence[Tuple[str, bytes]], owner_user_id: 
         created_by,
     )
     queued = await _add_files(batch_id, book, read, cvs, new_batch=True)
-    start(batch_id, queued)
+    await start(batch_id, queued)
     return batch_id
 
 
@@ -141,7 +141,7 @@ async def add_to_batch(batch_id: str, files: Sequence[Tuple[str, bytes]], owner_
         except workbook.WorkbookError as exc:
             raise UploadError(str(exc)) from exc
     queued = await _add_files(batch_id, book, read, cvs, new_batch=False)
-    start(batch_id, queued)
+    await start(batch_id, queued)
     return {"queued": len(queued), "files": len(cvs) + (1 if book else 0)}
 
 
@@ -237,44 +237,43 @@ def _as_position(p: Dict[str, Any]) -> workbook.Position:
     )
 
 
-_tasks: Set["asyncio.Task[None]"] = set()
-_loop_state: Dict[str, Any] = {"loop": None, "slots": None, "locks": {}}
+_loop_state: Dict[str, Any] = {"loop": None, "locks": {}}
 
 
 def _state() -> Dict[str, Any]:
     loop = asyncio.get_running_loop()
     if _loop_state["loop"] is not loop:
-        _loop_state.update(loop=loop, slots=asyncio.Semaphore(_CONCURRENCY), locks={})
+        _loop_state.update(loop=loop, locks={})
     return _loop_state
 
 
-def _semaphore() -> asyncio.Semaphore:
-    return _state()["slots"]
+READ_TASK = "cv.read"
+RECHECK_TASK = "batch.recheck"
 
 
-def start(batch_id: str, cv_ids: Sequence[str]) -> None:
-    if not cv_ids:
-        return
-    task = asyncio.create_task(_run(batch_id, list(cv_ids)))
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+def read_task_key(cv_id: str) -> str:
+    return f"{READ_TASK}:{cv_id}"
 
 
-async def _run(batch_id: str, cv_ids: List[str]) -> None:
-    async def one(cv_id: str) -> None:
-        async with _semaphore():
-            try:
-                await general_hiring_store.touch_batch(batch_id)
-                await process_candidate(batch_id, cv_id)
-            except Exception as exc:  # noqa: BLE001 - one candidate's failure never stops the others
-                logger.exception("candidate %s of %s failed", cv_id, batch_id)
-                await general_hiring_store.fail(
-                    batch_id, cv_id, f"The reading stopped on an unexpected error ({type(exc).__name__})."
-                )
-            finally:
-                await general_hiring_store.touch_batch(batch_id)
+async def start(batch_id: str, cv_ids: Sequence[str]) -> None:
+    for cv_id in cv_ids:
+        await tasks.enqueue(READ_TASK, {"batchId": batch_id, "cvId": cv_id}, dedupe_key=read_task_key(cv_id))
 
-    await asyncio.gather(*(one(cv_id) for cv_id in cv_ids))
+
+async def read_task(payload: Dict[str, Any]) -> None:
+    batch_id, cv_id = payload["batchId"], payload["cvId"]
+    await general_hiring_store.touch_batch(batch_id)
+    try:
+        await process_candidate(batch_id, cv_id)
+    finally:
+        await general_hiring_store.touch_batch(batch_id)
+
+
+async def read_task_gave_up(payload: Dict[str, Any], error: str) -> None:
+    kind = error.split(":", 1)[0] or "error"
+    await general_hiring_store.fail(
+        payload["batchId"], payload["cvId"], f"The reading stopped on an unexpected error ({kind}) after several tries."
+    )
 
 
 def _docx_text_pdf(raw: bytes) -> bytes:
@@ -1027,23 +1026,29 @@ def _with_remarks(sections: List[Dict[str, Any]], filled: Dict[str, Dict[str, An
     return sections
 
 
-def start_recheck(batch_id: str, *, cv_ids: Optional[Sequence[str]] = None, position_id: Optional[str] = None) -> None:
-    async def run() -> None:
-        try:
-            await recheck(batch_id, cv_ids=cv_ids, position_id=position_id)
-        except Exception:  # noqa: BLE001
-            logger.exception("requirement check again for %s failed", batch_id)
+async def start_recheck(
+    batch_id: str, *, cv_ids: Optional[Sequence[str]] = None, position_id: Optional[str] = None
+) -> None:
+    payload = {"batchId": batch_id, "cvIds": list(cv_ids) if cv_ids is not None else None, "positionId": position_id}
+    await tasks.enqueue(RECHECK_TASK, payload)
 
-    task = asyncio.create_task(run())
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+
+async def recheck_task(payload: Dict[str, Any]) -> None:
+    await recheck(payload["batchId"], cv_ids=payload.get("cvIds"), position_id=payload.get("positionId"))
+
+
+def register_tasks() -> None:
+    tasks.register(
+        READ_TASK, read_task, on_dead=read_task_gave_up, max_attempts=3, lease_seconds=900, timeout_seconds=1800
+    )
+    tasks.register(RECHECK_TASK, recheck_task, max_attempts=3, lease_seconds=600, timeout_seconds=1200)
 
 
 async def rerun_failed(batch_id: str) -> Dict[str, int]:
     failed = await general_hiring_store.failed_for_rerun(batch_id)
     ids = [c["id"] for c in failed if c.get("source_files_json")]
     await general_hiring_store.mark_processing(batch_id, ids)
-    start(batch_id, ids)
+    await start(batch_id, ids)
     return {"tried": len(failed), "read": 0, "queued": len(ids)}
 
 

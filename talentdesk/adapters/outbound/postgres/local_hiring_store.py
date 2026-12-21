@@ -7,7 +7,9 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
+from talentdesk.adapters.outbound import pii_cipher
 from talentdesk.adapters.outbound.postgres import database
+from talentdesk.domain import scoring
 from talentdesk.domain.local_hiring import mapping
 from talentdesk.domain.local_hiring.oracle import LOCK_SECONDS
 from talentdesk.domain.local_hiring.sync import SYNC_FAILED, SYNC_RUNNING
@@ -248,6 +250,7 @@ async def upsert_job(job: Dict[str, Any], owner_user_id: str) -> Tuple[Dict[str,
 _ORACLE_FIELDS_SQL = """
     name = %(name)s, civil_id = %(civil_id)s, specialization = %(specialization)s, institution = %(institution)s,
     gpa = %(gpa)s, left_form_json = %(left_form)s::jsonb, right_form_json = %(right_form)s::jsonb,
+    civil_id_index = %(civil_id_index)s, pii_sealed = %(pii_sealed)s,
     hr_person_id = %(hr_person_id)s, hr_vacancy_id = %(hr_vacancy_id)s, hr_state_json = %(hr_state)s::jsonb,
     hr_synced_at = NOW(), hr_source_hash = %(source_hash)s, hr_mapping_version = %(mapping_version)s
 """
@@ -259,7 +262,7 @@ _CHECK_FIELDS_SQL = """
     intact_count = %(intact_count)s, review_count = %(review_count)s, missing_count = %(missing_count)s,
     ai_match_percent = %(ai_match_percent)s, ai_summary_text = %(ai_summary_text)s,
     requirements_json = %(requirements)s::jsonb, attachments_json = %(attachments)s::jsonb,
-    extra_attachments_json = %(extra_attachments)s::jsonb
+    extra_attachments_json = %(extra_attachments)s::jsonb, ai_provenance_json = %(ai_provenance)s::jsonb
 """
 
 _DECISION_FIELDS_SQL = "ai_match_status = %(ai_match_status)s, status = %(status)s"
@@ -290,7 +293,9 @@ def _params(job_id: str, app: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "job_id": job_id,
         "name": app["name"],
-        "civil_id": app["civilId"],
+        "civil_id": pii_cipher.seal(app["civilId"]),
+        "civil_id_index": pii_cipher.index(app["civilId"]),
+        "pii_sealed": pii_cipher.enabled(),
         "specialization": app["specialization"],
         "institution": app["institution"],
         "gpa": app["gpa"],
@@ -310,8 +315,9 @@ def _params(job_id: str, app: Dict[str, Any]) -> Dict[str, Any]:
         "requirements": json.dumps(app["requirements"]),
         "attachments": json.dumps(app["attachments"]),
         "extra_attachments": json.dumps(app["extraAttachments"]),
-        "left_form": json.dumps(app["leftFormFields"]),
-        "right_form": json.dumps(app["rightFormFields"]),
+        "ai_provenance": json.dumps(scoring.provenance(scoring.ORACLE_RULES)),
+        "left_form": json.dumps(pii_cipher.seal_json(app["leftFormFields"])),
+        "right_form": json.dumps(pii_cipher.seal_json(app["rightFormFields"])),
         "hr_assignment_id": app["hrAssignmentId"],
         "hr_person_id": app["hrPersonId"],
         "hr_vacancy_id": app["hrVacancyId"],
@@ -400,7 +406,8 @@ async def upsert_applicant(
              ai_summary_key, ai_summary_text, requirements_json, attachments_json,
              left_form_json, right_form_json, extracted_docs_data_json, extra_attachments_json, sort_order,
              source, hr_assignment_id, hr_person_id, hr_vacancy_id, hr_state_json, hr_synced_at,
-             hr_source_hash, hr_mapping_version, review_stage, screened_by, review_stage_version)
+             hr_source_hash, hr_mapping_version, review_stage, screened_by, review_stage_version,
+             ai_provenance_json, civil_id_index, pii_sealed)
             VALUES
             (%(id)s, %(job_id)s, %(name)s, %(civil_id)s, %(specialization)s, %(institution)s, %(gpa)s, %(applied_at)s,
              %(oracle_sync_status)s, %(oracle_sync_time)s, %(slots)s::jsonb, %(attached_count)s, %(total_attachments)s,
@@ -408,7 +415,8 @@ async def upsert_applicant(
              %(missing_count)s, '', %(ai_summary_text)s, %(requirements)s::jsonb, %(attachments)s::jsonb,
              %(left_form)s::jsonb, %(right_form)s::jsonb, '{}'::jsonb, %(extra_attachments)s::jsonb, %(sort_order)s,
              'hr', %(hr_assignment_id)s, %(hr_person_id)s, %(hr_vacancy_id)s, %(hr_state)s::jsonb, NOW(),
-             %(source_hash)s, %(mapping_version)s, %(review_stage)s, %(screened_by)s, %(review_stage_version)s)
+             %(source_hash)s, %(mapping_version)s, %(review_stage)s, %(screened_by)s, %(review_stage_version)s,
+             %(ai_provenance)s::jsonb, %(civil_id_index)s, %(pii_sealed)s)
             RETURNING *
             """,
             params,

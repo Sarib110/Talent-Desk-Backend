@@ -25,9 +25,10 @@ from talentdesk.application.prompts import (
     CV_EXTRACTION_SYSTEM_PROMPT,
     JOB_ANNOUNCEMENT_EXTRACTION_PROMPT,
     JOB_BILINGUAL_SYNC_PROMPT,
+    prompt_version,
 )
 from talentdesk.config import COMPANY_NAME, OWNER_ID
-from talentdesk.domain import file_types
+from talentdesk.domain import file_types, scoring
 
 logger = logging.getLogger("talentdesk.application.extraction")
 
@@ -38,6 +39,12 @@ def _to_pdf_bytes(filename: str, raw_bytes: bytes) -> bytes:
     except file_types.PreviewError as exc:
         logger.info("%s is not shown as a PDF: %s", filename, exc)
         return raw_bytes
+
+
+def _llm_provenance(template: str, prompt: str, pro: bool = False) -> Dict[str, Any]:
+    return scoring.provenance(
+        scoring.LLM, model=model_name(pro=pro), prompt=prompt, prompt_version=prompt_version(template)
+    )
 
 
 def _parse_json_object(raw: str) -> Optional[Dict[str, Any]]:
@@ -672,7 +679,7 @@ async def scan_and_evaluate_applicant_document(
         }
     )
 
-    match_pct = int(parsed.get("aiMatchPercent") or 0)
+    match_pct = scoring.match_percent(evaluated_reqs)
     match_status = parsed.get("aiMatchStatus") or "Matching pending documents"
     app_status = parsed.get("status") or "review"
     summary_text = parsed.get("aiSummaryText") or f"Scanned {filename}."
@@ -716,6 +723,11 @@ async def scan_and_evaluate_applicant_document(
         left_form_fields=left_form,
         right_form_fields=right_form,
         extracted_docs_data=extracted_docs_data,
+        ai_provenance=(
+            _llm_provenance(APPLICANT_DOC_EXTRACTION_AND_EVAL_PROMPT, "applicant_document_check")
+            if not scan_failed
+            else applicant.get("aiProvenance")
+        ),
         owner_user_id=owner_user_id,
     )
     if updated_app and replaced_uri and replaced_uri != file_uri:
@@ -1133,7 +1145,12 @@ async def create_applicant_from_files(
         intact_count=intact_count,
         review_count=review_count,
         missing_count=missing_count,
-        ai_match_percent=int(parsed.get("aiMatchPercent") or 0),
+        ai_match_percent=scoring.match_percent(evaluated_reqs),
+        ai_provenance=(
+            None
+            if read_failed
+            else _llm_provenance(APPLICANT_BATCH_EXTRACTION_PROMPT, "applicant_batch_extraction", pro=True)
+        ),
         ai_match_status=match_status,
         status=app_status,
         ai_summary_text=summary_text,

@@ -8,3 +8,7 @@ uploads/
 logs/
 build/
 *.egg-info/
+
+# Eval runs and real (private) labelled cases never go into git
+evals/reports/
+evals/cases/private/

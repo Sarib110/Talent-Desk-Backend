@@ -142,6 +142,7 @@ async def get_current_user(
             is_watermark_enabled=str(payload.get("is_watermark_enabled", "true")).lower() == "true",
             raw_token=token,
         )
+        request.state.user = user
         logger.info(
             "get_current_user[%s]: ACCEPTED token_source=%s user_id=%s email=%s is_super_user=%s agent_code=%s",
             path,

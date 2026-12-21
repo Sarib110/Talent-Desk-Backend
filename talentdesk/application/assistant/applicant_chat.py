@@ -14,6 +14,7 @@ from talentdesk.application.errors import ApplicationError, InvalidRequest, NotF
 from talentdesk.application.ports.documents import conversion
 from talentdesk.application.ports.persistence import applicant_store
 from talentdesk.application.ports.storage import files as storage
+from talentdesk.domain import scoring
 from talentdesk.domain.local_hiring.mapping import applicant_oracle_state
 
 logger = logging.getLogger("talentdesk.application.assistant.applicant_chat")
@@ -208,10 +209,7 @@ def document_counts(attachments: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def match_percent(requirements: Sequence[Dict[str, Any]], current: int) -> int:
-    rows = [r for r in requirements if r.get("id") != IDENTITY_CHECK]
-    if not rows:
-        return current
-    return round(100 * sum(1 for r in rows if r.get("passed")) / len(rows))
+    return scoring.match_percent(requirements, default=current)
 
 
 def standing(
@@ -810,6 +808,7 @@ def _changed_columns(app: Dict[str, Any], key: str, ref: Optional[str], text: st
         columns: Dict[str, Any] = {
             "requirements_json": requirements,
             "ai_match_percent": match_percent(requirements, int(app.get("aiMatchPercent") or 0)),
+            "ai_provenance_json": scoring.provenance(scoring.MANUAL),
         }
         if not decided:
             status, word = standing(requirements, app.get("attachments") or [], app.get("extraAttachments") or [])

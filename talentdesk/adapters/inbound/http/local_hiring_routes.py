@@ -7,9 +7,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from talentdesk.adapters.inbound.http import audit as audit_trail
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser, get_current_user
 from talentdesk.application.local_hiring import decisions, team
 from talentdesk.application.local_hiring.sync import SyncError, SyncScope, run_sync
@@ -461,7 +462,9 @@ async def hiring_team(user: AuthenticatedUser = Depends(get_current_user)) -> Di
 
 
 @router.post("/team/members")
-async def add_team_member(body: MemberBody, user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
+async def add_team_member(
+    body: MemberBody, request: Request, user: AuthenticatedUser = Depends(get_current_user)
+) -> Dict[str, Any]:
     access = await _team_admin(user)
     try:
         await team.add_member(
@@ -473,6 +476,9 @@ async def add_team_member(body: MemberBody, user: AuthenticatedUser = Depends(ge
         )
     except team.TeamError as exc:
         raise _team_refusal(exc) from exc
+    await audit_trail.record(
+        request, user, "team.member_added", entity_type="team_member", entity_id=body.email, after=body.model_dump()
+    )
     return await _team_view(access)
 
 
@@ -480,6 +486,7 @@ async def add_team_member(body: MemberBody, user: AuthenticatedUser = Depends(ge
 async def change_team_member(
     email: str,
     body: MemberChange,
+    request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> Dict[str, Any]:
     access = await _team_admin(user)
@@ -493,21 +500,34 @@ async def change_team_member(
         )
     except team.TeamError as exc:
         raise _team_refusal(exc) from exc
+    await audit_trail.record(
+        request,
+        user,
+        "team.member_changed",
+        entity_type="team_member",
+        entity_id=email,
+        after=body.model_dump(exclude_none=True),
+    )
     return await _team_view(access)
 
 
 @router.delete("/team/members/{email}")
-async def remove_team_member(email: str, user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
+async def remove_team_member(
+    email: str, request: Request, user: AuthenticatedUser = Depends(get_current_user)
+) -> Dict[str, Any]:
     access = await _team_admin(user)
     try:
         await team.remove_member(email, access.email or _email(user))
     except team.TeamError as exc:
         raise _team_refusal(exc) from exc
+    await audit_trail.record(request, user, "team.member_removed", entity_type="team_member", entity_id=email)
     return await _team_view(access)
 
 
 @router.put("/team/scope")
-async def set_scope_team(body: ScopeTeamBody, user: AuthenticatedUser = Depends(get_current_user)) -> Dict[str, Any]:
+async def set_scope_team(
+    body: ScopeTeamBody, request: Request, user: AuthenticatedUser = Depends(get_current_user)
+) -> Dict[str, Any]:
     access = await _team_admin(user)
     try:
         await team.set_scope_team(
@@ -515,4 +535,12 @@ async def set_scope_team(body: ScopeTeamBody, user: AuthenticatedUser = Depends(
         )
     except team.TeamError as exc:
         raise _team_refusal(exc) from exc
+    await audit_trail.record(
+        request,
+        user,
+        "team.scope_set",
+        entity_type=str(body.scope),
+        entity_id=str(body.scopeId),
+        after=body.model_dump(),
+    )
     return await _team_view(access)
