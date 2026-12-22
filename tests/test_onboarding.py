@@ -111,6 +111,18 @@ def test_a_reading_counts_only_for_the_file_it_was_made_from():
     assert onboarding.required_documents(newer, [reading])[0]["state"] == "extracting"
 
 
+def test_the_list_marks_a_document_that_needs_a_look():
+    docs = onboarding.required_documents(ATTACHMENTS, [])
+    assert [m["state"] for m in onboarding.document_marks(docs)] == ["extracting", "missing", "completed"]
+    docs[0].update(state="completed", extractedFields=[{"discrepancy": {"resolved": False}}])
+    docs[2]["aiCheckFailed"] = True
+    marks = onboarding.document_marks(docs)
+    assert [m["state"] for m in marks] == ["check", "missing", "check"]
+    assert marks[0]["titleAr"] == "البطاقة المدنية"
+    docs[0]["extractedFields"][0]["discrepancy"]["resolved"] = True
+    assert onboarding.document_marks(docs)[0]["state"] == "completed"
+
+
 def test_a_candidate_is_complete_once_every_document_is_in_and_nothing_differs():
     docs = onboarding.required_documents(ATTACHMENTS, [])
     assert onboarding._status(docs) == "In Progress"

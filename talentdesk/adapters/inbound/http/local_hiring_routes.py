@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from talentdesk.adapters.inbound.http import audit as audit_trail
 from talentdesk.adapters.inbound.http.auth import AuthenticatedUser, get_current_user
+from talentdesk.application import accounts
 from talentdesk.application.local_hiring import decisions, team
 from talentdesk.application.local_hiring.sync import SyncError, SyncScope, run_sync
 from talentdesk.application.ports.hr import hr
@@ -523,6 +524,22 @@ async def remove_team_member(
         raise _team_refusal(exc) from exc
     await audit_trail.record(request, user, "team.member_removed", entity_type="team_member", entity_id=email)
     return await _team_view(access)
+
+
+@router.post("/team/members/{email}/sign-in-link")
+async def create_sign_in_link(
+    email: str, request: Request, user: AuthenticatedUser = Depends(get_current_user)
+) -> Dict[str, Any]:
+    access = await _team_admin(user)
+    token, reset = await accounts.create_link(email, access.email or _email(user))
+    await audit_trail.record(
+        request,
+        user,
+        "auth.reset_link_created" if reset else "auth.invite_created",
+        entity_type="account",
+        entity_id=email,
+    )
+    return {"token": token, "reset": reset}
 
 
 @router.put("/team/scope")

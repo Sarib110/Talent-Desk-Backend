@@ -1,9 +1,16 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from talentdesk.application.errors import ApplicationError, Forbidden, InvalidRequest, NotFound
+from talentdesk.application.errors import (
+    ApplicationError,
+    Forbidden,
+    InvalidRequest,
+    NotFound,
+    TooManyRequests,
+    Unauthorized,
+)
 
-STATUS_CODES = {InvalidRequest: 400, Forbidden: 403, NotFound: 404}
+STATUS_CODES = {InvalidRequest: 400, Unauthorized: 401, Forbidden: 403, NotFound: 404, TooManyRequests: 429}
 
 
 def register_error_handlers(app: FastAPI) -> None:

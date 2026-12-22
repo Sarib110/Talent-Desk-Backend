@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+from datetime import timedelta
 
 import psycopg
 import pytest
@@ -11,6 +12,7 @@ pytestmark = pytest.mark.skipif(not DB_URL, reason="set TALENTDESK_TEST_DATABASE
 
 from talentdesk.adapters.outbound import pii_cipher  # noqa: E402
 from talentdesk.adapters.outbound.postgres import (  # noqa: E402
+    account_store,
     audit_store,
     database,
     general_hiring_store,
@@ -106,7 +108,11 @@ def test_a_new_applicant_is_stored_encrypted_and_found_by_civil_id(db):
             ai_match_status="Matching",
             status="matching",
             ai_summary_text="",
-            requirements=[],
+            requirements=[
+                {"id": "gpa", "label": "GPA", "labelAr": "المعدل", "passed": False, "severity": "critical"},
+                {"id": "age", "label": "Age", "passed": False, "severity": "warning"},
+                {"id": "degree", "label": "Degree", "passed": True, "severity": "ok"},
+            ],
             attachments=[],
             left_form_fields=[{"labelKey": "applicantDetail.form.civilId", "value": "290010112345"}],
             right_form_fields=[],
@@ -127,6 +133,10 @@ def test_a_new_applicant_is_stored_encrypted_and_found_by_civil_id(db):
     assert [a["id"] for a in found["applicants"]] == ["app-int-1"]
     by_name = run(database.get_job(job_id, q="Made-up"))
     assert [a["id"] for a in by_name["applicants"]] == ["app-int-1"]
+    counted = run(database.get_job(job_id, limit=1, insights=True))
+    assert counted["matchSpread"] == [{"percent": 50, "status": "Matching", "people": 1}]
+    assert counted["missedRequirements"] == [{"label": "GPA", "labelAr": "المعدل", "people": 1}]
+    assert "matchSpread" not in by_name
 
 
 def test_old_plain_rows_are_encrypted_by_the_backfill(db):
@@ -245,3 +255,39 @@ def test_viewers_are_stored_with_the_scope_team(db):
     run(team_store.set_scope_team("job", job_id, {"viewer": {"look@x.com"}}, set(), "boss@x.com", set()))
     _, rows, _ = run(team_store.member_access("look@x.com", "", True, []))
     assert [(r["role"], r["scope_id"]) for r in rows] == [("viewer", job_id)]
+
+
+def test_accounts_links_and_sessions(db):
+    hour = timedelta(hours=1)
+    run(team_store.add_member("new@x.com", "", False, [], "boss@x.com", False))
+    run(account_store.save_link("l-old", "new@x.com", "boss@x.com", hour))
+    run(account_store.save_link("l-late", "new@x.com", "boss@x.com", -hour))
+    assert run(account_store.link("l-old")) is None and run(account_store.link("l-late")) is None
+    assert run(account_store.use_link("l-late", "New", "h")) is False
+    run(account_store.save_link("l-1", "new@x.com", "boss@x.com", hour))
+    assert run(account_store.link("l-1")) == {"email": "new@x.com", "name": "", "has_password": False}
+    assert {s["email"]: s["active"] for s in run(account_store.states())}["new@x.com"] is False
+    assert run(account_store.use_link("l-1", "New Person", "h1")) is True
+    assert run(account_store.use_link("l-1", "New Person", "h1")) is False
+    assert sql("SELECT name FROM team_members WHERE email = 'new@x.com'") == [("New Person",)]
+    run(account_store.open_session("s-over", "new@x.com", -hour))
+    assert run(account_store.session_account("s-over")) is None
+    run(account_store.open_session("s-1", "new@x.com", hour))
+    run(account_store.open_session("s-2", "new@x.com", hour))
+    assert run(account_store.session_account("s-1"))["name"] == "New Person"
+    run(account_store.change_password("new@x.com", "h2", "s-1"))
+    assert run(account_store.session_account("s-2")) is None
+    state = {s["email"]: s for s in run(account_store.states())}["new@x.com"]
+    assert state["active"] and state["last_sign_in_at"]
+    run(account_store.close_account("new@x.com"))
+    assert run(account_store.session_account("s-1")) is None and run(account_store.account("new@x.com")) is None
+
+
+def test_sign_in_attempts_are_limited_and_forgotten(db):
+    window = timedelta(minutes=15)
+    assert [run(account_store.take_attempt("a@x.com", 2, window)) for _ in range(3)] == [True, True, False]
+    assert run(account_store.take_attempt("b@x.com", 2, window)) is True
+    sql("UPDATE sign_in_attempts SET at = NOW() - INTERVAL '16 minutes' WHERE email = 'a@x.com'")
+    assert run(account_store.take_attempt("a@x.com", 2, window)) is True
+    run(account_store.clear_attempts("a@x.com"))
+    assert sql("SELECT COUNT(*) FROM sign_in_attempts WHERE email = 'a@x.com'") == [(0,)]

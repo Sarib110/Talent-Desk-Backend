@@ -8,9 +8,17 @@ class InvalidRequest(ApplicationError):
     pass
 
 
+class Unauthorized(ApplicationError):
+    pass
+
+
 class Forbidden(ApplicationError):
     pass
 
 
 class NotFound(ApplicationError):
+    pass
+
+
+class TooManyRequests(ApplicationError):
     pass

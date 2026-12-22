@@ -40,6 +40,7 @@ FIXED = {
     ("POST", "/team/members"): ADMIN,
     ("PATCH", "/team/members/{email}"): ADMIN,
     ("DELETE", "/team/members/{email}"): ADMIN,
+    ("POST", "/team/members/{email}/sign-in-link"): ADMIN,
     ("PUT", "/team/scope"): ADMIN,
 }
 
@@ -52,6 +53,8 @@ def classify(method: str, path: str) -> Optional[str]:
     fixed = FIXED.get((method, path))
     if fixed:
         return fixed
+    if path.startswith("/auth/"):
+        return PUBLIC
     reads = method == "GET"
     if path.startswith("/talk/") and "/{record_id}/" in path:
         return TALK_EDIT if path.endswith(_TALK_WRITES) else TALK_VIEW

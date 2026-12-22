@@ -170,9 +170,7 @@ def _start_day(text: Optional[str]) -> Optional[date]:
 
 def _status(documents: Sequence[Dict[str, Any]], start_date: str = "", today: Optional[date] = None) -> str:
     done = bool(documents) and all(d.get("state") == "completed" for d in documents)
-    open_discrepancy = any(
-        (f.get("discrepancy") or {}).get("resolved") is False for d in documents for f in d.get("extractedFields") or []
-    )
+    open_discrepancy = any(_open_difference(d) for d in documents)
     if done and not open_discrepancy:
         return "Completed"
     start = _start_day(start_date)
@@ -266,6 +264,25 @@ def _settled(documents: Sequence[Dict[str, Any]]) -> bool:
     return any((f.get("discrepancy") or {}).get("resolved") for d in documents for f in d.get("extractedFields") or [])
 
 
+def _open_difference(document: Dict[str, Any]) -> bool:
+    return any((f.get("discrepancy") or {}).get("resolved") is False for f in document.get("extractedFields") or [])
+
+
+def document_marks(documents: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Each document in a few words for the list: received, being read, not received, or to look at."""
+    return [
+        {
+            "id": d["id"],
+            "title": d["title"],
+            "titleAr": d["titleAr"],
+            "state": "check"
+            if d["state"] == "completed" and (_open_difference(d) or d.get("aiCheckFailed") or d.get("wrongDocument"))
+            else d["state"],
+        }
+        for d in documents
+    ]
+
+
 def _format(r: Dict[str, Any], *, brief: bool = False) -> Dict[str, Any]:
     documents = required_documents(r.get("app_attachments") or [], r["documents_json"] or [], r["id"])
     out: Dict[str, Any] = {
@@ -282,6 +299,7 @@ def _format(r: Dict[str, Any], *, brief: bool = False) -> Dict[str, Any]:
         "status": _status(documents, r.get("start_date") or "") if not r["pushed_at"] else r["status"],
         "docsReceived": sum(1 for d in documents if d["state"] != "missing"),
         "docsTotal": len(documents),
+        "docMarks": document_marks(documents),
         "jobId": r.get("job_id"),
         "applicantId": r.get("applicant_id"),
         "source": r.get("app_source") or "local",

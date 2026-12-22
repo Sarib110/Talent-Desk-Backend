@@ -43,7 +43,8 @@ _BRIEF_SQL = """
            a.source AS app_source, a.hr_state_json ->> 'applicantStatus' AS app_oracle_status,
            (SELECT jsonb_agg(jsonb_build_object(
                        'id', e -> 'id', 'docType', e -> 'docType', 'required', e -> 'required',
-                       'extraFileOf', e -> 'extraFileOf', 'fileUri', e -> 'fileUri'))
+                       'extraFileOf', e -> 'extraFileOf', 'fileUri', e -> 'fileUri',
+                       'title', e -> 'title', 'titleAr', e -> 'titleAr'))
               FROM jsonb_array_elements(
                   CASE WHEN jsonb_typeof(a.attachments_json) = 'array' THEN a.attachments_json ELSE '[]'::jsonb END
               ) e) AS app_attachments,

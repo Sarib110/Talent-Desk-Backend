@@ -469,6 +469,9 @@ async def init_db() -> None:
         from talentdesk.adapters.outbound.postgres import team_store
 
         await team_store.ensure_schema(cur)
+        from talentdesk.adapters.outbound.postgres import account_store
+
+        await account_store.ensure_schema(cur)
         from talentdesk.adapters.outbound.postgres import chat_store
 
         await chat_store.ensure_schema(cur)
@@ -1337,6 +1340,27 @@ _STATS_SQL = f"""
     GROUP BY a.job_id
 """
 
+_SPREAD_SQL = """
+    SELECT a.ai_match_percent AS percent, a.ai_match_status AS status, COUNT(*) AS people
+    FROM applicants a
+    WHERE a.job_id = %s AND a.ai_match_status <> 'Not evaluated' {where}
+    GROUP BY 1, 2
+    ORDER BY 1, 2
+"""
+
+_MISSED_SQL = """
+    SELECT MAX(r->>'label') AS label, MAX(r->>'labelAr') AS label_ar, COUNT(DISTINCT a.id) AS people
+    FROM applicants a
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(a.requirements_json) = 'array' THEN a.requirements_json ELSE '[]'::jsonb END
+    ) AS r
+    WHERE a.job_id = %s AND a.ai_match_status <> 'Not evaluated'
+      AND r->>'passed' = 'false' AND COALESCE(r->>'severity', '') <> 'warning' {where}
+    GROUP BY COALESCE(NULLIF(r->>'id', ''), r->>'label')
+    ORDER BY people DESC, label
+    LIMIT 4
+"""
+
 _MATCH_COUNT = {
     "Matching": "matching",
     "Matching pending documents": "review",
@@ -1471,6 +1495,7 @@ async def get_job(
     stage: Optional[str] = None,
     viewer: Optional[str] = None,
     visible: Optional[Any] = None,
+    insights: bool = False,
 ) -> Optional[Dict[str, Any]]:
     if match and match not in MATCH_FILTERS:
         raise ValueError(f"Unknown AI match: {match}")
@@ -1488,6 +1513,12 @@ async def get_job(
             _STATS_SQL.format(where="AND a.job_id = %s" + seen_sql), (*keys, owner_user_id, job_id, *seen_params)
         )
         stats = await cur.fetchone()
+        spread, missed = [], []
+        if insights:
+            await cur.execute(_SPREAD_SQL.format(where=seen_sql), (job_id, *seen_params))
+            spread = await cur.fetchall()
+            await cur.execute(_MISSED_SQL.format(where=seen_sql), (job_id, *seen_params))
+            missed = await cur.fetchall()
         where = "WHERE a.job_id = %s" + seen_sql
         params: List[Any] = [job_id, *seen_params]
         if match:
@@ -1513,6 +1544,14 @@ async def get_job(
         await cur.execute(sql, params)
         apps = await cur.fetchall()
     out = _format_job(job, [_format_applicant(a) for a in apps], stats)
+    if insights:
+        out["matchSpread"] = [
+            {"percent": int(r["percent"] or 0), "status": r["status"], "people": int(r["people"])} for r in spread
+        ]
+        out["missedRequirements"] = [
+            {"label": r["label"] or "", "labelAr": r["label_ar"] or r["label"] or "", "people": int(r["people"])}
+            for r in missed
+        ]
     counts = out["applicantStats"]
     if counted is not None:
         out["applicantsTotal"] = counted
@@ -1566,6 +1605,8 @@ def _action_row(row: Dict[str, Any]) -> Dict[str, Any]:
         "screenedAt": (state.get("screening") or {}).get("at"),
         "problem": state.get("problem"),
         "oracleNote": app.get("oracleNote"),
+        "matchPercent": app.get("aiMatchPercent"),
+        "matchStatus": app.get("aiMatchStatus"),
     }
 
 

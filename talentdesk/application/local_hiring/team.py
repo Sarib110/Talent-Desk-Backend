@@ -5,7 +5,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Set
 
 from talentdesk.application import access_policy as policy
 from talentdesk.application.errors import Forbidden, NotFound
-from talentdesk.application.ports.persistence import team_store
+from talentdesk.application.ports.persistence import account_store, team_store
 from talentdesk.domain.local_hiring.team import (
     ADMINS_ONLY,
     BATCH_EDITOR,
@@ -226,6 +226,14 @@ async def client_view(access: Access, seen: Optional[Visible]) -> Dict[str, Any]
     members, rows, vacant_rows = await team_store.team_rows()
     built_in = built_in_admins()
     admins = set(built_in) | {m["email"] for m in members if m.get("is_admin")}
+    people = members_with_built_in(members, built_in, access)
+    if access.is_admin:
+        states = {s["email"]: s for s in await account_store.states()}
+        for person in people:
+            state = states.get(person["email"])
+            person["name"] = person["name"] or (state or {}).get("name") or ""
+            person["signIn"] = "none" if state is None else ("active" if state["active"] else "invited")
+            person["lastSignInAt"] = iso_time((state or {}).get("last_sign_in_at"))
     assignments = [
         {
             "id": r["id"],
@@ -250,7 +258,7 @@ async def client_view(access: Access, seen: Optional[Visible]) -> Dict[str, Any]
             "viewOnly": access.enforced and access.view_only,
             "canContribute": access.can_contribute,
         },
-        "members": members_with_built_in(members, built_in, access),
+        "members": people,
         "assignments": assignments,
         "vacant": [
             {"scope": v["scope"], "scopeId": v["scope_id"], "role": v["role"], "jobId": v.get("job_id")}
@@ -292,7 +300,10 @@ async def remove_member(email: str, by: str) -> None:
     key = email_key(email)
     if key == email_key(by):
         raise TeamError("You cannot remove yourself from the hiring team.")
-    if await team_store.remove_member(key):
+    removed = await team_store.remove_member(key)
+    if key not in built_in_admins():
+        await account_store.close_account(key)
+    if removed:
         return
     if key in built_in_admins():
         raise TeamError("This person is an admin through the platform's settings: change it there.")

@@ -6,10 +6,11 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from talentdesk.adapters.inbound.http.audit import audit_requests
+from talentdesk.adapters.inbound.http.auth_routes import router as auth_router
 from talentdesk.adapters.inbound.http.errors import register_error_handlers
 from talentdesk.adapters.inbound.http.routes import router
 from talentdesk.adapters.outbound.postgres.database import init_db
-from talentdesk.application import retention, tasks
+from talentdesk.application import accounts, retention, tasks
 from talentdesk.application.local_hiring import team
 from talentdesk.bootstrap import wire
 
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
     worker = None
     try:
         await init_db()
+        await accounts.seed_demo_admin()
         if tasks.worker_enabled():
             worker = tasks.Worker(tasks.concurrency_from_env())
             worker.start()
@@ -72,6 +74,7 @@ def create_app() -> FastAPI:
         return response
 
     register_error_handlers(app)
+    app.include_router(auth_router)
     app.include_router(router)
 
     @app.get("/health")

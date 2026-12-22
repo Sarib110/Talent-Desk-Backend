@@ -764,6 +764,7 @@ async def get_local_hiring_job(
         stage=stage or None,
         viewer=_viewer(user),
         visible=seen,
+        insights=True,
     )
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")

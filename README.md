@@ -114,8 +114,8 @@ sequenceDiagram
     participant P as Port
     participant A as Adapter
 
-    UI->>R: HTTPS request with portal JWT
-    R->>G: Verify token and role
+    UI->>R: HTTPS request with session cookie (or portal JWT)
+    R->>G: Verify session and role
     G-->>R: AuthenticatedUser
     R->>U: Call use case
     U->>P: Ask for data or a service
@@ -170,11 +170,12 @@ tests/                      pytest suite
 
 ## API
 
-All endpoints live under `/api` and need a portal-signed JWT. Interactive docs are at `/docs` when `SHOW_DOCS=true`.
+All endpoints live under `/api` and need a signed-in person: a session cookie, or a JWT signed by the company portal. Interactive docs are at `/docs` when `SHOW_DOCS=true`.
 
 | Area | Endpoints |
 | --- | --- |
 | Health | `GET /health` |
+| Signing in | `/api/auth/session`, `/api/auth/sign-in`, `/api/auth/sign-out`, `/api/auth/set-password`, `/api/auth/change-password` |
 | Dashboard | `/api/dashboard` |
 | CV extraction | `/api/batches/...` |
 | Jobs and adverts | `/api/jobs`, `/api/jobs/{job_id}`, `/api/jobs/{job_id}/announcement`, `/api/announcements/...` |
@@ -207,7 +208,8 @@ Copy `.env.example` to `.env`. The main settings:
 
 | Variable | Purpose |
 | --- | --- |
-| `JWT_SECRET_KEY` | Secret the portal signs user tokens with **(required)** |
+| `APP_URL` | Address of the web app, for the links `talentdesk.invite` prints |
+| `JWT_SECRET_KEY` | Secret the company portal signs user tokens with. Empty when TalentDesk runs on its own |
 | `DATABASE_URL` | PostgreSQL connection string **(required)** |
 | `CLOUD_PROVIDER` | `gcp` (default) or `azure` |
 | `GCP_PROJECT`, `GCS_BUCKET`, `DOCUMENT_AI_*` | Google Cloud services |
@@ -222,6 +224,24 @@ Copy `.env.example` to `.env`. The main settings:
 | `TASK_WORKER_ENABLED`, `TASK_WORKER_CONCURRENCY` | Background task worker |
 | `GEMINI_TIMEOUT_SECONDS`, `GEMINI_MAX_RETRIES` | Model call timeout and retries |
 | `CORS_ORIGINS`, `SHOW_DOCS`, `PORT`, `WORKERS` | Server settings |
+
+### Signing in
+
+There are no default accounts. Put the first admin's email in `TEAM_ADMINS`, then make them a one-time link:
+
+```bash
+python -m talentdesk.invite admin@example.com
+```
+
+They open it and choose a password. Everyone else is added on the Team page, which gives the admin a link to send.
+The same button resets a forgotten password.
+
+- Passwords are hashed with scrypt. Five wrong tries lock the email for 15 minutes.
+- Sessions live in the database behind an HTTP-only, `SameSite=Lax` cookie: 12 hours, or 14 days with "Keep me signed
+  in". Signing out, changing the password or removing the person from the team ends them at once.
+- Invitations last 7 days and resets 24 hours, work once, and only their hash is stored.
+- With `ENV=production` the cookie is sent over HTTPS only, and `CORS_ORIGINS` must name the web app (not `*`) when it
+  runs on another origin.
 
 ### Access
 

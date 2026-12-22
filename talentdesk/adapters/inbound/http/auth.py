@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from talentdesk.adapters.inbound.http.access import resolve_is_super_user
+from talentdesk.application import accounts
 from talentdesk.domain.user import AuthenticatedUser
 
 logger = logging.getLogger(__name__)
@@ -59,12 +60,30 @@ def _log_token_rejection(context: str, token: str, exc: Optional[BaseException],
 
 security = HTTPBearer(auto_error=False)
 
-SECRET_KEY = os.environ.get("JWT_SECRET_KEY")
-if not SECRET_KEY:
-    raise RuntimeError(
-        "JWT_SECRET_KEY environment variable is required. Set it to the secret the portal signs user tokens with."
-    )
+SECRET_KEY = os.environ.get("JWT_SECRET_KEY") or ""
 ALGORITHM = "HS256"
+SESSION_COOKIE = "talentdesk_session"
+WORKSPACE = "talentdesk"
+
+
+def account_user(email: str, name: str) -> AuthenticatedUser:
+    return AuthenticatedUser(
+        user_id=email,
+        workspace_id=WORKSPACE,
+        email=email,
+        name=name or None,
+        is_super_user=resolve_is_super_user(email),
+    )
+
+
+async def _session_user(request: Request) -> Optional[AuthenticatedUser]:
+    token = request.cookies.get(SESSION_COOKIE)
+    found = await accounts.signed_in(token) if token else None
+    if not found:
+        return None
+    request.state.session_token = token
+    request.state.user = account_user(found["email"], found["name"])
+    return request.state.user
 
 
 def _extract_bearer_token(request: Request, credentials) -> tuple[Optional[str], str]:
@@ -96,12 +115,17 @@ async def get_current_user(
     token, source = _extract_bearer_token(request, credentials)
     path = request.url.path
     if not token:
+        user = await _session_user(request)
+        if user:
+            return user
         logger.info(
             "get_current_user[%s]: REJECTED reason=no_token_found "
-            "(checked X-Forwarded-Authorization, HTTPBearer credentials, Authorization header, ?token= — all empty) -> 401",
+            "(no session cookie, X-Forwarded-Authorization, Authorization header or ?token=) -> 401",
             path,
         )
         raise HTTPException(status_code=401, detail="Authentication required")
+    if not SECRET_KEY:
+        raise HTTPException(status_code=401, detail="Portal sign-in is not set up")
 
     try:
         payload = jwt.decode(

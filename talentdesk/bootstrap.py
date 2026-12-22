@@ -2,6 +2,7 @@ from talentdesk.adapters.outbound import hr, malware_scan, speech
 from talentdesk.adapters.outbound.documents import advert, conversion, office_preview, pdf
 from talentdesk.adapters.outbound.ocr import document_text
 from talentdesk.adapters.outbound.postgres import (
+    account_store,
     applicant_store,
     audit_store,
     database,
@@ -26,6 +27,7 @@ def wire() -> None:
     persistence.general_hiring_store.bind(general_hiring_store)
     persistence.local_hiring_store.bind(local_hiring_store)
     persistence.team_store.bind(team_store)
+    persistence.account_store.bind(account_store)
     persistence.onboarding_store.bind(onboarding_store)
     persistence.applicant_store.bind(applicant_store)
     audit.audit_log.bind(audit_store)
