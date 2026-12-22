@@ -291,3 +291,18 @@ def test_sign_in_attempts_are_limited_and_forgotten(db):
     assert run(account_store.take_attempt("a@x.com", 2, window)) is True
     run(account_store.clear_attempts("a@x.com"))
     assert sql("SELECT COUNT(*) FROM sign_in_attempts WHERE email = 'a@x.com'") == [(0,)]
+
+
+def test_waiting_is_to_screen_and_sent_back_together(db):
+    job_id = _job("job-wait")
+    for app_id, stage in (("w-1", "screening"), ("w-2", "sentBack"), ("w-3", "review")):
+        sql(
+            "INSERT INTO applicants (id, job_id, name, civil_id, specialization, institution, gpa, applied_at, "
+            "oracle_sync_status, oracle_sync_time, ai_match_status, status, ai_summary_key, review_stage) VALUES "
+            "(%s, %s, 'Person', '', '', '', '', '', '', '', '', '', '', %s)",
+            (app_id, job_id, stage),
+        )
+    found = run(database.get_job(job_id, limit=1, stage="waiting"))
+    assert found["applicantsTotal"] == 2
+    every = run(database.get_job(job_id, stage="waiting"))
+    assert [a["id"] for a in every["applicants"]] == ["w-1", "w-2"]

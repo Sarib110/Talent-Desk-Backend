@@ -1524,7 +1524,9 @@ async def get_job(
         if match:
             where += " AND a.ai_match_status = %s"
             params.append(match)
-        if stage:
+        if stage == "waiting":
+            where += " AND a.review_stage IN ('screening', 'sentBack')"
+        elif stage:
             where += " AND a.review_stage = %s"
             params.append(stage)
             if stage == "review":
@@ -1555,6 +1557,8 @@ async def get_job(
     counts = out["applicantStats"]
     if counted is not None:
         out["applicantsTotal"] = counted
+    elif stage == "waiting":
+        out["applicantsTotal"] = counts["toScreen"] + counts["sentBack"]
     elif stage:
         out["applicantsTotal"] = counts[_STAGE_COUNT[stage]]
     else:
