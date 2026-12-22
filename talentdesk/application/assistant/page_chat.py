@@ -22,9 +22,11 @@ from talentdesk.application.assistant.applicant_chat import (
 )
 from talentdesk.application.assistant.chat import AgentChatAdapter, TargetSpec
 from talentdesk.application.errors import InvalidRequest, NotFound
+from talentdesk.application.local_hiring import team
 from talentdesk.application.ports.persistence import database
 from talentdesk.config import OWNER_ID
 from talentdesk.domain.local_hiring.mapping import same_person
+from talentdesk.domain.local_hiring.team import sees_candidate
 
 T = TypeVar("T")
 
@@ -825,14 +827,17 @@ class PageChatAdapter(AgentChatAdapter):
             raise InvalidRequest("Malformed id.")
         return text
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
         raise NotImplementedError
 
     def check_access(self, user: Any, record_id: str) -> Dict[str, Any]:
         email = getattr(user, "email", None) or None
+        limits = _run(team.limits_for(user))
         if not self.lists:
-            self.facts(record_id, email)
-        return {"user_id": user.user_id, "email": email}
+            self.facts(record_id, email, limits)
+        return {"user_id": user.user_id, "email": email, "limits": limits}
 
     def targets(self) -> List[TargetSpec]:
         return []
@@ -844,8 +849,9 @@ class PageChatAdapter(AgentChatAdapter):
         raise NotFound(NOTHING_CHANGES)
 
     def context(self, scope: Any, record_id: str, query: str, passages: bool = True) -> str:
-        viewer = scope.get("email") if isinstance(scope, dict) else None
-        return json.dumps({self.title: self.facts(record_id, viewer)}, ensure_ascii=False, default=str)
+        scope = scope if isinstance(scope, dict) else {}
+        facts = self.facts(record_id, scope.get("email"), scope.get("limits") or team.Limits())
+        return json.dumps({self.title: facts}, ensure_ascii=False, default=str)
 
 
 def _found(item: Optional[T], what: str) -> T:
@@ -859,8 +865,14 @@ class HomeChatAdapter(PageChatAdapter):
     record_label = "TalentDesk home page: the three agents' counts, required actions and items"
     page, title, lists = "home", "Home page", True
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
-        summary = _run(database.get_dashboard_summary(owner_user_id=OWNER_ID, viewer=viewer))
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
+        summary = _run(
+            database.get_dashboard_summary(
+                owner_user_id=OWNER_ID, viewer=viewer, visible=limits.jobs, batch_ids=limits.batches
+            )
+        )
         return home_facts(
             summary.get("cvExtractionBatches") or [],
             summary.get("localHiringJobs") or [],
@@ -875,8 +887,10 @@ class BatchesChatAdapter(PageChatAdapter):
     record_label = "General Hiring: every batch of candidates"
     page, title, lists = "batches", "General Hiring", True
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
-        return batches_facts(_run(database.list_batches(owner_user_id=OWNER_ID)))
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
+        return batches_facts(_run(database.list_batches(owner_user_id=OWNER_ID, batch_ids=limits.batches)))
 
 
 class BatchChatAdapter(PageChatAdapter):
@@ -884,7 +898,9 @@ class BatchChatAdapter(PageChatAdapter):
     record_label = "General Hiring batch: one batch, its positions and candidates"
     page, title = "batch", "General Hiring batch"
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
         return batch_facts(_found(_run(database.get_batch_detail(record_id, owner_user_id=OWNER_ID)), "Batch"))
 
 
@@ -902,7 +918,9 @@ class CvReviewChatAdapter(PageChatAdapter):
     record_label = "CV review: the profile extracted from one CV"
     page, title = "cv", "CV review"
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
         batch, cv = _run(_cv_with_batch(record_id))
         return cv_review_facts(batch, _found(cv, "CV"))
 
@@ -912,8 +930,10 @@ class JobsChatAdapter(PageChatAdapter):
     record_label = "Local Hiring: every advert and its job posts"
     page, title, lists = "jobs", "Local Hiring", True
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
-        return jobs_facts(_run(database.list_jobs(owner_user_id=OWNER_ID, viewer=viewer)))
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
+        return jobs_facts(_run(database.list_jobs(owner_user_id=OWNER_ID, viewer=viewer, visible=limits.jobs)))
 
 
 ADVERT_KEY = re.compile(r"\d{1,18}|hr-none|local-[A-Za-z0-9_.!~*'()%-]{1,1000}")
@@ -930,8 +950,10 @@ class AdvertChatAdapter(PageChatAdapter):
             raise InvalidRequest("Malformed advert key.")
         return text
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
-        jobs = _run(database.list_jobs(owner_user_id=OWNER_ID, viewer=viewer))
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
+        jobs = _run(database.list_jobs(owner_user_id=OWNER_ID, viewer=viewer, visible=limits.jobs))
         return advert_facts(_found([j for j in jobs if advert_key(j) == record_id], "Advert"))
 
 
@@ -940,10 +962,16 @@ class JobChatAdapter(PageChatAdapter):
     record_label = "Local Hiring job post: one job and its applicants"
     page, title = "job", "Local Hiring job post"
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
         return job_facts(
             _found(
-                _run(database.get_job(record_id, owner_user_id=OWNER_ID, limit=JOB_APPLICANTS_READ, viewer=viewer)),
+                _run(
+                    database.get_job(
+                        record_id, owner_user_id=OWNER_ID, limit=JOB_APPLICANTS_READ, viewer=viewer, visible=limits.jobs
+                    )
+                ),
                 "Job",
             )
         )
@@ -954,8 +982,11 @@ class OnboardingChatAdapter(PageChatAdapter):
     record_label = "Onboarding: every new hire"
     page, title, lists = "onboarding", "Onboarding", True
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
-        return onboarding_facts(_run(database.list_onboarding_candidates(owner_user_id=OWNER_ID, brief=True)))
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
+        candidates = _run(database.list_onboarding_candidates(owner_user_id=OWNER_ID, brief=True))
+        return onboarding_facts([c for c in candidates if sees_candidate(limits.jobs, c)])
 
 
 class CandidateChatAdapter(PageChatAdapter):
@@ -963,7 +994,9 @@ class CandidateChatAdapter(PageChatAdapter):
     record_label = "Onboarding new hire: one new hire's Oracle data and documents"
     page, title = "candidate", "Onboarding candidate"
 
-    def facts(self, record_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
+    def facts(
+        self, record_id: str, viewer: Optional[str] = None, limits: team.Limits = team.Limits()
+    ) -> Dict[str, Any]:
         return candidate_facts(
             _found(_run(database.get_onboarding_candidate(record_id, owner_user_id=OWNER_ID)), "Candidate")
         )

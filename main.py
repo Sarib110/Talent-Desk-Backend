@@ -10,6 +10,7 @@ from talentdesk.adapters.inbound.http.errors import register_error_handlers
 from talentdesk.adapters.inbound.http.routes import router
 from talentdesk.adapters.outbound.postgres.database import init_db
 from talentdesk.application import retention, tasks
+from talentdesk.application.local_hiring import team
 from talentdesk.bootstrap import wire
 
 logger = logging.getLogger("talentdesk")
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     wire()
+    team.check_setup()
     show_docs = (
         os.getenv("ENV", "development").lower() != "production" and os.getenv("SHOW_DOCS", "true").lower() == "true"
     )

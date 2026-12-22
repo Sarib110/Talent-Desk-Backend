@@ -25,7 +25,7 @@ TalentDesk API powers the [TalentDesk web app](https://github.com/Sarib110/Talen
 | --- | --- |
 | **CV extraction** | Upload a batch of CVs or a workbook, define positions, and get structured candidate profiles with scores and evidence. |
 | **Local hiring** | Jobs and adverts synced from Oracle, applicants checked against job rules, document findings, screening and review decisions, and write-back to Oracle. |
-| **Hiring team** | Role-based access: admins, screeners and reviewers scoped to jobs and adverts. |
+| **Hiring team** | Role-based access: admins, screeners, reviewers and viewers scoped to adverts, jobs and applicants. |
 | **Onboarding** | Candidate documents, AI readings and discrepancy resolution. |
 | **Assistant** | A context-aware recruitment copilot and per-page chat that can read, explain and propose edits. |
 
@@ -180,7 +180,7 @@ All endpoints live under `/api` and need a portal-signed JWT. Interactive docs a
 | Jobs and adverts | `/api/jobs`, `/api/jobs/{job_id}`, `/api/jobs/{job_id}/announcement`, `/api/announcements/...` |
 | Applicants | `/api/jobs/{job_id}/applicants/...` (documents, findings, decision, review, Oracle requests) |
 | Oracle | `/api/oracle/status`, `/api/oracle/lookups`, `/api/oracle/sync` |
-| Hiring team | `/api/team`, `/api/team/members`, `/api/team/scope` |
+| Hiring team | `/api/team`, `/api/team/members`, `/api/team/scope`, `/api/batches/{id}/shares` |
 | Onboarding | `/api/onboarding/candidates/...` |
 | Assistant | `/api/chat`, `/api/talk/{scope}/{record_id}/...`, `/api/talk/speech-to-text` |
 
@@ -213,7 +213,8 @@ Copy `.env.example` to `.env`. The main settings:
 | `GCP_PROJECT`, `GCS_BUCKET`, `DOCUMENT_AI_*` | Google Cloud services |
 | `AZURE_OPENAI_*`, `AZURE_STORAGE_*`, `AZURE_DOCUMENT_INTELLIGENCE_*` | Azure services |
 | `USE_LOCAL_STORAGE`, `LOCAL_UPLOAD_DIR` | Store files on disk for local development |
-| `TEAM_ACCESS`, `TEAM_ADMINS`, `SUPER_USER_EMAILS` | Hiring team access and administrators |
+| `TEAM_ACCESS` | Role-based access, **on by default** (`false` turns it off) |
+| `TEAM_ADMINS`, `SUPER_USER_EMAILS` | Administrators; with `ENV=production` and access on, the app does not start without one |
 | `CHAT_MODEL`, `PRO_MODEL` | Default LLM models |
 | `HR_*` | Oracle data source and decision write-back |
 | `PII_ENCRYPTION_KEYS`, `PII_INDEX_KEY` | Encrypt civil IDs and passport numbers at rest (first key encrypts, all decrypt) |
@@ -221,6 +222,21 @@ Copy `.env.example` to `.env`. The main settings:
 | `TASK_WORKER_ENABLED`, `TASK_WORKER_CONCURRENCY` | Background task worker |
 | `GEMINI_TIMEOUT_SECONDS`, `GEMINI_MAX_RETRIES` | Model call timeout and retries |
 | `CORS_ORIGINS`, `SHOW_DOCS`, `PORT`, `WORKERS` | Server settings |
+
+### Access
+
+| Role | Can do |
+| --- | --- |
+| Admin | Everything, including creating and deleting jobs, managing the team and reading the audit trail |
+| Screener | Works on assigned applicants and sends the first verdict |
+| Reviewer | Works on assigned applicants and approves verdicts or sends them back, never their own |
+| Viewer | Reads what they are assigned and changes nothing |
+
+- A role on an advert covers its jobs and applicants. The nearest level wins, role by role.
+- CV batches belong to whoever created them. The owner or an admin shares a batch with teammates as `editor` or
+  `viewer`. Batches from before owners were recorded are visible to admins only until they share them.
+- Every route is classified in `application/access_policy.py`. An unclassified route is admin only, and
+  `tests/test_access.py` fails if one is missing.
 
 ### Trust and operations
 

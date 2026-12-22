@@ -62,6 +62,7 @@ async def create_batch(
     workbook_uri: Optional[str] = None,
     workbook_name: Optional[str] = None,
     workbook_layout: Optional[Dict[str, Any]] = None,
+    created_by_email: Optional[str] = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     batch_id = f"b-{uuid4().hex[:8]}"
@@ -70,8 +71,9 @@ async def create_batch(
             """
             INSERT INTO batches
             (id, owner_user_id, batch_code, batch_name, position, department, specialization, employment_type,
-             location, created_at, created_by, status, sort_order, source, workbook_uri, workbook_name, workbook_json)
-            VALUES (%s,%s,%s,%s,'','','','','',%s,%s,'Processing',%s,%s,%s,%s,%s::jsonb)
+             location, created_at, created_by, status, sort_order, source, workbook_uri, workbook_name, workbook_json,
+             created_by_email)
+            VALUES (%s,%s,%s,%s,'','','','','',%s,%s,'Processing',%s,%s,%s,%s,%s::jsonb,%s)
             """,
             (
                 batch_id,
@@ -85,6 +87,7 @@ async def create_batch(
                 workbook_uri,
                 workbook_name,
                 json.dumps(workbook_layout or {}),
+                created_by_email,
             ),
         )
     return batch_id

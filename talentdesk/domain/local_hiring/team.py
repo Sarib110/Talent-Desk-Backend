@@ -10,7 +10,25 @@ SCREENER = "screener"
 REVIEWER = "reviewer"
 
 
-ROLES = (SCREENER, REVIEWER)
+VIEWER = "viewer"
+
+
+ROLES = (SCREENER, REVIEWER, VIEWER)
+
+
+EDIT_ROLES = frozenset({SCREENER, REVIEWER})
+
+
+BATCH_OWNER = "owner"
+
+
+BATCH_EDITOR = "editor"
+
+
+BATCH_VIEWER = "viewer"
+
+
+BATCH_SHARE_ROLES = (BATCH_EDITOR, BATCH_VIEWER)
 
 
 SCOPES = ("advert", "job", "applicant")
@@ -20,6 +38,18 @@ NOT_ON_TEAM = "You are not on the hiring team of this job. An admin adds you on 
 
 
 ADMINS_ONLY = "Only an admin of the hiring team can do this."
+
+
+MEMBERS_ONLY = "You are not on the hiring team. An admin adds you on the Hiring team page."
+
+
+VIEW_ONLY = "You have view-only access here."
+
+
+BATCH_REFUSED = "This batch is not shared with you. Its owner or an admin can share it."
+
+
+BATCH_MANAGERS_ONLY = "Only the batch's owner or an admin can do this."
 
 
 ROLE_REFUSED = {
@@ -71,6 +101,15 @@ class Access:
     named_applicant_jobs: Dict[str, str] = field(default_factory=dict)
 
     @property
+    def view_only(self) -> bool:
+        held = [roles for places in (self.adverts, self.jobs, self.applicants) for roles in places.values()]
+        return not self.is_admin and bool(held) and not any(roles & EDIT_ROLES for roles in held)
+
+    @property
+    def can_contribute(self) -> bool:
+        return not self.enforced or self.is_admin or (self.member and not self.view_only)
+
+    @property
     def sees_all(self) -> bool:
         return self.is_admin or not self.enforced
 
@@ -89,6 +128,17 @@ class Access:
 
     def may(self, role: str, job: Dict[str, Any], applicant_id: str) -> bool:
         return not self.enforced or self.is_admin or role in self.applicant_roles(job, applicant_id)
+
+    def may_edit(self, job: Dict[str, Any], applicant_id: Optional[str] = None) -> bool:
+        if self.sees_all:
+            return True
+        held = self.applicant_roles(job, applicant_id) if applicant_id else self.job_roles(job)
+        return bool(held & EDIT_ROLES)
+
+    def batch_role(self, batch_id: str, held: Dict[str, str]) -> Optional[str]:
+        if self.sees_all:
+            return BATCH_OWNER
+        return held.get(str(batch_id)) if self.member else None
 
 
 def note_named(access: Access, rows: Iterable[Dict[str, Any]]) -> None:
@@ -136,6 +186,13 @@ def seen_by(access: Access, jobs: Sequence[Dict[str, Any]], applicant_jobs: Set[
         advert_keys=frozenset(advert_key(j) for jid, j in by_id.items() if jid in seen),
         hidden=frozenset(hidden),
     )
+
+
+def sees_candidate(seen: Optional[Visible], candidate: Dict[str, Any]) -> bool:
+    if seen is None:
+        return True
+    applicant_id = candidate.get("applicantId")
+    return bool(applicant_id) and seen.sees_applicant(candidate.get("jobId"), applicant_id)
 
 
 def iso_time(value: Any) -> Optional[str]:

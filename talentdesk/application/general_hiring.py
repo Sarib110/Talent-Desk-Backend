@@ -108,7 +108,9 @@ def match_name_to_row(names: Sequence[str], rows: Sequence[Dict[str, Any]]) -> O
     return found[0] if len(found) == 1 else None
 
 
-async def create_from_upload(files: Sequence[Tuple[str, bytes]], owner_user_id: str, created_by: str) -> str:
+async def create_from_upload(
+    files: Sequence[Tuple[str, bytes]], owner_user_id: str, created_by: str, created_by_email: Optional[str] = None
+) -> str:
     book, cvs = split_files(files)
     read: Optional[workbook.WorkbookRead] = None
     if book:
@@ -121,6 +123,7 @@ async def create_from_upload(files: Sequence[Tuple[str, bytes]], owner_user_id: 
         general_hiring.SOURCE_WORKBOOK if book else general_hiring.SOURCE_FILES,
         owner_user_id,
         created_by,
+        created_by_email=created_by_email,
     )
     queued = await _add_files(batch_id, book, read, cvs, new_batch=True)
     await start(batch_id, queued)

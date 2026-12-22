@@ -7,7 +7,7 @@ import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional, Tuple
 from uuid import uuid4
 
 import psycopg
@@ -16,6 +16,7 @@ from psycopg.rows import dict_row
 from talentdesk.adapters.outbound import pii_cipher
 from talentdesk.config import COMPANY_NAME, OWNER_ID
 from talentdesk.domain.local_hiring.filters import MATCH_FILTERS, SEARCH_MAX_LENGTH, STAGE_FILTERS
+from talentdesk.domain.local_hiring.team import sees_candidate
 
 _KUWAIT = timezone(timedelta(hours=3), "Asia/Kuwait")
 logger = logging.getLogger("talentdesk.adapters.outbound.postgres.database")
@@ -728,7 +729,10 @@ def _average(values: List[Optional[int]]) -> Optional[int]:
     return round(sum(known) / len(known)) if known else None
 
 
-async def list_batches(owner_user_id: str = OWNER_ID) -> List[Dict[str, Any]]:
+async def list_batches(
+    owner_user_id: str = OWNER_ID, batch_ids: Optional[Iterable[str]] = None
+) -> List[Dict[str, Any]]:
+    only = None if batch_ids is None else list(batch_ids)
     async with get_db_cursor() as cur:
         await cur.execute(
             """
@@ -742,11 +746,11 @@ async def list_batches(owner_user_id: str = OWNER_ID) -> List[Dict[str, Any]]:
                    ROUND(AVG(c.confidence) FILTER (WHERE c.status NOT IN ('Failed', 'Processing', 'No CV')))::int AS live_avg_confidence
             FROM batches b
             LEFT JOIN cvs c ON c.batch_id = b.id
-            WHERE b.owner_user_id = %s
+            WHERE b.owner_user_id = %s AND (%s::text[] IS NULL OR b.id = ANY(%s::text[]))
             GROUP BY b.id
             ORDER BY b.sort_order ASC, b.id ASC
             """,
-            (owner_user_id,),
+            (owner_user_id, only, only),
         )
         rows = await cur.fetchall()
     from talentdesk.adapters.outbound.postgres import general_hiring_store
@@ -933,7 +937,10 @@ def _general_batch(b: Dict[str, Any], positions: List[Dict[str, Any]], cvs: List
 
 
 async def create_batch(
-    data: Dict[str, Any], owner_user_id: str = OWNER_ID, created_by_name: str = ""
+    data: Dict[str, Any],
+    owner_user_id: str = OWNER_ID,
+    created_by_name: str = "",
+    created_by_email: Optional[str] = None,
 ) -> Dict[str, Any]:
     now = datetime.now(timezone.utc)
     batch_id = f"b-{uuid4().hex[:8]}"
@@ -944,8 +951,8 @@ async def create_batch(
         await cur.execute(
             """
             INSERT INTO batches
-            (id, owner_user_id, batch_code, batch_name, position, department, specialization, employment_type, location, created_at, created_by, status, sort_order)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            (id, owner_user_id, batch_code, batch_name, position, department, specialization, employment_type, location, created_at, created_by, status, sort_order, created_by_email)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             """,
             (
                 batch_id,
@@ -961,6 +968,7 @@ async def create_batch(
                 created_by_name,
                 "Processing",
                 -int(now.timestamp()),
+                created_by_email,
             ),
         )
     return (await get_batch_detail(batch_id, owner_user_id)) or {"id": batch_id}
@@ -2366,8 +2374,10 @@ async def get_chat_history(session_id: str, limit: int = 30, owner_user_id: str 
     return [dict(r) for r in rows]
 
 
-async def list_batches_with_cvs(owner_user_id: str = OWNER_ID) -> List[Dict[str, Any]]:
-    batches = await list_batches(owner_user_id)
+async def list_batches_with_cvs(
+    owner_user_id: str = OWNER_ID, batch_ids: Optional[Iterable[str]] = None
+) -> List[Dict[str, Any]]:
+    batches = await list_batches(owner_user_id, batch_ids)
     if not batches:
         return []
     batch_ids = [b["id"] for b in batches]
@@ -2434,7 +2444,8 @@ SELECT
       WHERE b.owner_user_id = %(owner)s) AS cv_changed,
     (SELECT max(updated_at) FROM batches WHERE owner_user_id = %(owner)s) AS batch_changed,
     (SELECT count(*) || ':' || coalesce(max(assigned_at)::text, '') FROM team_assignments)
-      || '/' || (SELECT count(*) || ':' || coalesce(max(vacated_at)::text, '') FROM team_vacant) AS team,
+      || '/' || (SELECT count(*) || ':' || coalesce(max(vacated_at)::text, '') FROM team_vacant)
+      || '/' || (SELECT count(*) || ':' || coalesce(max(shared_at)::text, '') FROM batch_shares) AS team,
     (SELECT count(*) || ':' || count(*) FILTER (WHERE is_admin) FROM team_members) AS team_members
 """
 
@@ -2466,12 +2477,14 @@ async def get_dashboard_summary(
     owner_user_id: str = OWNER_ID,
     viewer: Optional[str] = None,
     visible: Optional[Any] = None,
+    batch_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     stamp = await dashboard_stamp(owner_user_id)
-    batches = await list_batches_with_cvs(owner_user_id)
+    batches = await list_batches_with_cvs(owner_user_id, batch_ids)
     jobs = await list_jobs(owner_user_id, viewer, visible=visible)
     actions = await local_hiring_actions(owner_user_id, viewer=viewer, visible=visible)
-    onboarding = await list_onboarding_candidates(owner_user_id, brief=True)
+    candidates = await list_onboarding_candidates(owner_user_id, brief=True)
+    onboarding = [c for c in candidates if sees_candidate(visible, c)]
     return {
         "cvExtractionBatches": batches,
         "localHiringJobs": jobs,

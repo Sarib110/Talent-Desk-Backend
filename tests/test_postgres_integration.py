@@ -16,6 +16,7 @@ from talentdesk.adapters.outbound.postgres import (  # noqa: E402
     general_hiring_store,
     retention_store,
     task_queue_store,
+    team_store,
 )
 from talentdesk.domain import audit  # noqa: E402
 
@@ -208,3 +209,39 @@ def test_retention_finds_only_old_unhired_local_data(db):
     old_batch = run(general_hiring_store.create_batch("Old batch", "files", database.OWNER_ID, "a@b.com"))
     sql("UPDATE batches SET updated_at = NOW() - INTERVAL '400 days' WHERE id = %s", (old_batch,))
     assert old_batch in {b["id"] for b in run(retention_store.expired_batches(365))}
+
+
+def test_batch_owner_and_shares_decide_which_batches_are_listed(db):
+    for email, admin in (("owner@x.com", False), ("mate@x.com", False), ("boss@x.com", True)):
+        run(team_store.add_member(email, "", admin, [], "boss@x.com", False))
+    mine = run(
+        general_hiring_store.create_batch("Mine", "files", database.OWNER_ID, "Owner", created_by_email="owner@x.com")
+    )
+    plain = run(database.create_batch({"batch_name": "Plain", "position": "P"}, created_by_email="owner@x.com"))["id"]
+    old = run(general_hiring_store.create_batch("Old owner", "files", database.OWNER_ID, "Someone"))
+    before = run(database.dashboard_stamp())
+    run(team_store.share_batch(mine, "mate@x.com", "viewer", "owner@x.com"))
+    assert run(database.dashboard_stamp()) != before
+    run(team_store.share_batch(mine, "mate@x.com", "editor", "owner@x.com"))
+    assert run(team_store.batch_roles("owner@x.com")) == {mine: "owner", plain: "owner"}
+    assert run(team_store.batch_roles("mate@x.com")) == {mine: "editor"}
+    assert [s["role"] for s in run(team_store.batch_shares(mine))] == ["editor"]
+    held = run(team_store.batch_roles("mate@x.com"))
+    assert [b["id"] for b in run(database.list_batches(batch_ids=held))] == [mine]
+    assert run(database.list_batches(batch_ids={})) == []
+    assert old in {b["id"] for b in run(database.list_batches())}
+    summary = run(database.get_dashboard_summary(batch_ids=held))
+    assert [b["id"] for b in summary["cvExtractionBatches"]] == [mine]
+    for email, reason in (("nobody@x.com", "first"), ("boss@x.com", "Admins"), ("owner@x.com", "owns")):
+        with pytest.raises(team_store.TeamError, match=reason):
+            run(team_store.share_batch(mine, email, "viewer", "owner@x.com"))
+    run(team_store.remove_member("mate@x.com"))
+    assert run(team_store.batch_shares(mine)) == []
+
+
+def test_viewers_are_stored_with_the_scope_team(db):
+    job_id = _job("job-view")
+    run(team_store.add_member("look@x.com", "", False, [], "boss@x.com", False))
+    run(team_store.set_scope_team("job", job_id, {"viewer": {"look@x.com"}}, set(), "boss@x.com", set()))
+    _, rows, _ = run(team_store.member_access("look@x.com", "", True, []))
+    assert [(r["role"], r["scope_id"]) for r in rows] == [("viewer", job_id)]

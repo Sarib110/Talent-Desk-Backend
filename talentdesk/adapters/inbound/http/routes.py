@@ -6,7 +6,7 @@ import logging
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
@@ -40,11 +40,12 @@ from talentdesk.application.assistant.page_chat import PAGE_CHATS
 from talentdesk.application.local_hiring import specializations, team
 from talentdesk.application.local_hiring.decisions import SCREENER_PANEL_ONLY
 from talentdesk.application.ports.documents import advert, conversion
-from talentdesk.application.ports.persistence import database, general_hiring_store, local_hiring_store
+from talentdesk.application.ports.persistence import database, general_hiring_store, local_hiring_store, team_store
 from talentdesk.application.ports.storage import files as storage
 from talentdesk.config import OWNER_ID, SUPPORTED_EXTENSIONS
 from talentdesk.domain import audit, file_types
 from talentdesk.domain.local_hiring.filters import MATCH_FILTERS, SEARCH_MAX_LENGTH, STAGE_FILTERS
+from talentdesk.domain.local_hiring.team import email_key, iso_time, sees_candidate
 
 router = APIRouter(prefix="/api", tags=["talentdesk"], dependencies=[Depends(team_guard)])
 logger = logging.getLogger("talentdesk.adapters.inbound.http.routes")
@@ -62,7 +63,12 @@ def _viewer(user: AuthenticatedUser) -> Optional[str]:
 async def get_dashboard(user: AuthenticatedUser = Depends(get_current_user)):
     access = await team.access_for(user)
     seen = await team.visible(access)
-    summary = await database.get_dashboard_summary(owner_user_id=_uid(user), viewer=_viewer(user), visible=seen)
+    held = await team.batch_roles(access)
+    summary = await database.get_dashboard_summary(
+        owner_user_id=_uid(user), viewer=_viewer(user), visible=seen, batch_ids=held
+    )
+    for batch in summary["cvExtractionBatches"]:
+        batch["myRole"] = access.batch_role(batch["id"], held or {})
     summary["hiringTeam"] = await team.client_view(access, seen)
     return summary
 
@@ -74,7 +80,19 @@ async def get_dashboard_stamp(user: AuthenticatedUser = Depends(get_current_user
 
 @router.get("/batches")
 async def list_batches(user: AuthenticatedUser = Depends(get_current_user)):
-    return {"batches": await database.list_batches(owner_user_id=_uid(user))}
+    access = await team.access_for(user)
+    held = await team.batch_roles(access)
+    batches = await database.list_batches(owner_user_id=_uid(user), batch_ids=held)
+    return {"batches": [{**b, "myRole": access.batch_role(b["id"], held or {})} for b in batches]}
+
+
+async def _batch_view(batch_id: str, user: AuthenticatedUser) -> Optional[dict]:
+    batch = await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    if not batch:
+        return None
+    access = await team.access_for(user)
+    held = await team.batch_roles(access)
+    return {**batch, "myRole": access.batch_role(batch_id, held or {})}
 
 
 @router.post("/batches")
@@ -82,11 +100,13 @@ async def create_batch(
     req: CreateBatchRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    return await database.create_batch(
+    created = await database.create_batch(
         req.model_dump(),
         owner_user_id=_uid(user),
         created_by_name=user.name or user.email or "",
+        created_by_email=email_key(user.email) or None,
     )
+    return await _batch_view(created["id"], user)
 
 
 _GENERAL_UPLOAD_LIMIT = 200 * 1024 * 1024
@@ -115,10 +135,11 @@ async def upload_general_batch(
             await _read_uploads(files),
             _uid(user),
             user.name or user.email or "",
+            email_key(user.email) or None,
         )
     except general_hiring.UploadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 _STAGED_PREFIX = "talentdesk/uploads"
@@ -208,11 +229,12 @@ async def general_batch_from_uploads(req: _StagedFilesRequest, user: Authenticat
             await _read_staged(req.files, user),
             _uid(user),
             user.name or user.email or "",
+            email_key(user.email) or None,
         )
     except general_hiring.UploadError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await _drop_staged(req.files)
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 @router.post("/batches/{batch_id}/files/from-uploads")
@@ -228,7 +250,7 @@ async def add_general_batch_uploads(
     except general_hiring.UploadError as exc:
         raise HTTPException(status_code=404 if str(exc) == "Batch not found" else 400, detail=str(exc)) from exc
     await _drop_staged(req.files)
-    return {**result, "batch": await database.get_batch_detail(batch_id, owner_user_id=_uid(user))}
+    return {**result, "batch": await _batch_view(batch_id, user)}
 
 
 @router.post("/batches/{batch_id}/files")
@@ -241,7 +263,7 @@ async def add_general_batch_files(
         result = await general_hiring.add_to_batch(batch_id, await _read_uploads(files), _uid(user))
     except general_hiring.UploadError as exc:
         raise HTTPException(status_code=404 if str(exc) == "Batch not found" else 400, detail=str(exc)) from exc
-    return {**result, "batch": await database.get_batch_detail(batch_id, owner_user_id=_uid(user))}
+    return {**result, "batch": await _batch_view(batch_id, user)}
 
 
 @router.patch("/batches/{batch_id}")
@@ -253,7 +275,7 @@ async def rename_batch(
     name = " ".join(req.name.split())
     if not name or not await general_hiring_store.rename_batch(batch_id, name, _uid(user)):
         raise HTTPException(status_code=404, detail="Batch not found")
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 async def _general_batch_or_404(batch_id: str, user: AuthenticatedUser) -> dict:
@@ -288,7 +310,7 @@ async def add_batch_position(
     if not (changes.get("designation") or "").strip():
         raise HTTPException(status_code=400, detail="A position needs a designation.")
     await general_hiring_store.add_positions(batch_id, [dict(changes, source="user")])
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 @router.patch("/batches/{batch_id}/positions/{position_id}")
@@ -312,7 +334,7 @@ async def update_batch_position(
         or after["designation"] != before["designation"]
     ):
         await general_hiring.start_recheck(batch_id, position_id=position_id)
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 @router.delete("/batches/{batch_id}/positions/{position_id}")
@@ -327,7 +349,7 @@ async def delete_batch_position(
         raise HTTPException(status_code=404, detail="Position not found")
     if deleted is False:
         raise HTTPException(status_code=409, detail="Move this position's candidates to another position first.")
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 @router.patch("/batches/{batch_id}/cvs/{cv_id}/position")
@@ -341,7 +363,7 @@ async def move_batch_candidate(
     if not await general_hiring_store.move_candidate(batch_id, cv_id, req.position_id):
         raise HTTPException(status_code=404, detail="Candidate or position not found")
     await general_hiring.start_recheck(batch_id, cv_ids=[cv_id])
-    return await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    return await _batch_view(batch_id, user)
 
 
 @router.get("/batches/{batch_id}/workbook")
@@ -366,10 +388,69 @@ async def get_batch_detail(
     batch_id: str,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    batch = await database.get_batch_detail(batch_id, owner_user_id=_uid(user))
+    batch = await _batch_view(batch_id, user)
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
     return batch
+
+
+class ShareBody(BaseModel):
+    role: Literal["editor", "viewer"]
+
+
+async def _share_list(batch_id: str, user: AuthenticatedUser) -> dict:
+    batch = await _general_batch_or_404(batch_id, user)
+    return {
+        "owner": {"email": batch.get("created_by_email") or "", "name": batch.get("created_by") or ""},
+        "shares": [
+            {"email": s["email"], "name": s["name"] or "", "role": s["role"], "sharedAt": iso_time(s["shared_at"])}
+            for s in await team_store.batch_shares(batch_id)
+        ],
+    }
+
+
+@router.get("/batches/{batch_id}/shares")
+async def list_batch_shares(batch_id: str, user: AuthenticatedUser = Depends(get_current_user)):
+    return await _share_list(batch_id, user)
+
+
+@router.put("/batches/{batch_id}/shares/{email}")
+async def share_batch(
+    batch_id: str,
+    email: str,
+    body: ShareBody,
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    await _general_batch_or_404(batch_id, user)
+    try:
+        await team.share_batch(batch_id, email, body.role, email_key(user.email))
+    except team.TeamError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await audit_trail.record(
+        request,
+        user,
+        "batch.shared",
+        entity_type="batch",
+        entity_id=batch_id,
+        after={"email": email_key(email), "role": body.role},
+    )
+    return await _share_list(batch_id, user)
+
+
+@router.delete("/batches/{batch_id}/shares/{email}")
+async def unshare_batch(
+    batch_id: str, email: str, request: Request, user: AuthenticatedUser = Depends(get_current_user)
+):
+    await _general_batch_or_404(batch_id, user)
+    try:
+        await team.unshare_batch(batch_id, email)
+    except team.TeamError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await audit_trail.record(
+        request, user, "batch.unshared", entity_type="batch", entity_id=batch_id, before={"email": email_key(email)}
+    )
+    return await _share_list(batch_id, user)
 
 
 @router.post("/batches/{batch_id}/cvs")
@@ -406,7 +487,7 @@ async def rerun_failed_cvs(
         result = await general_hiring.rerun_failed(batch_id)
     else:
         result = await extraction.rerun_failed_cvs(batch_id, _uid(user))
-    return {**result, "batch": await database.get_batch_detail(batch_id, owner_user_id=_uid(user))}
+    return {**result, "batch": await _batch_view(batch_id, user)}
 
 
 @router.get("/batches/{batch_id}/cvs/{cv_id}/review")
@@ -1225,7 +1306,9 @@ async def delete_local_hiring_applicant(
 
 @router.get("/onboarding/candidates")
 async def list_onboarding_candidates(user: AuthenticatedUser = Depends(get_current_user)):
-    return {"candidates": await database.list_onboarding_candidates(owner_user_id=_uid(user))}
+    seen = await team.visible(await team.access_for(user))
+    candidates = await database.list_onboarding_candidates(owner_user_id=_uid(user))
+    return {"candidates": [c for c in candidates if sees_candidate(seen, c)]}
 
 
 @router.get("/onboarding/candidates/{candidate_id}")

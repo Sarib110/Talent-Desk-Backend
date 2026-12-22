@@ -88,7 +88,7 @@ async def hr_status(user: AuthenticatedUser = Depends(get_current_user)) -> Dict
         "screenerConfigured": bool(s.screener_id),
         "oracleUser": _email(user) or None,
         "problems": s.problems(),
-        "canSync": True,
+        "canSync": not team.access_on() or (await team.access_for(user)).can_contribute,
         "canReview": True,
         "lastSync": await local_hiring_store.latest_sync_run(OWNER_ID),
     }
@@ -438,7 +438,8 @@ class ScopeTeamBody(BaseModel):
     scopeId: str = Field(..., min_length=1, max_length=300)
     screeners: List[str] = Field(default_factory=list, max_length=200)
     reviewers: List[str] = Field(default_factory=list, max_length=200)
-    vacant: List[str] = Field(default_factory=list, max_length=2)
+    viewers: List[str] = Field(default_factory=list, max_length=200)
+    vacant: List[str] = Field(default_factory=list, max_length=3)
 
 
 async def _team_admin(user: AuthenticatedUser) -> team.Access:
@@ -531,7 +532,13 @@ async def set_scope_team(
     access = await _team_admin(user)
     try:
         await team.set_scope_team(
-            body.scope, body.scopeId, body.screeners, body.reviewers, access.email or _email(user), vacant=body.vacant
+            body.scope,
+            body.scopeId,
+            body.screeners,
+            body.reviewers,
+            access.email or _email(user),
+            vacant=body.vacant,
+            viewers=body.viewers,
         )
     except team.TeamError as exc:
         raise _team_refusal(exc) from exc

@@ -4,10 +4,9 @@ from uuid import uuid4
 from talentdesk.adapters.outbound.postgres import database
 from talentdesk.config import OWNER_ID
 from talentdesk.domain.local_hiring.team import (
-    REVIEWER,
+    BATCH_OWNER,
     ROLES,
     SCOPES,
-    SCREENER,
     TeamError,
     advert_key,
     email_key,
@@ -51,6 +50,19 @@ SCHEMA_STATEMENTS = [
         PRIMARY KEY (scope, scope_id, role)
     )
     """,
+    "ALTER TABLE batches ADD COLUMN IF NOT EXISTS created_by_email TEXT",
+    "CREATE INDEX IF NOT EXISTS ix_batches_created_by_email ON batches (created_by_email)",
+    """
+    CREATE TABLE IF NOT EXISTS batch_shares (
+        batch_id TEXT NOT NULL REFERENCES batches (id) ON DELETE CASCADE,
+        email TEXT NOT NULL REFERENCES team_members (email) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        shared_by TEXT,
+        shared_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (batch_id, email)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_batch_shares_email ON batch_shares (email)",
 ]
 
 
@@ -118,6 +130,71 @@ async def job_of(applicant_id: str) -> Optional[str]:
         await cur.execute("SELECT job_id FROM applicants WHERE id = %s", (applicant_id,))
         row = await cur.fetchone()
     return (row or {}).get("job_id")
+
+
+async def candidate_applicant(candidate_id: str) -> Optional[Tuple[Optional[str], Optional[str]]]:
+    async with database.get_db_cursor() as cur:
+        await cur.execute(
+            "SELECT job_id, applicant_id FROM onboarding_candidates WHERE id = %s AND owner_user_id = %s",
+            (candidate_id, OWNER_ID),
+        )
+        row = await cur.fetchone()
+    return (row["job_id"], row["applicant_id"]) if row else None
+
+
+async def batch_of_cv(cv_id: str) -> Optional[str]:
+    async with database.get_db_cursor() as cur:
+        await cur.execute("SELECT batch_id FROM cvs WHERE id = %s", (cv_id,))
+        row = await cur.fetchone()
+    return (row or {}).get("batch_id")
+
+
+async def batch_roles(email: str) -> Dict[str, str]:
+    async with database.get_db_cursor() as cur:
+        await cur.execute("SELECT batch_id, role FROM batch_shares WHERE email = %s", (email,))
+        held = {r["batch_id"]: r["role"] for r in await cur.fetchall()}
+        await cur.execute("SELECT id FROM batches WHERE created_by_email = %s", (email,))
+        held.update({r["id"]: BATCH_OWNER for r in await cur.fetchall()})
+    return held
+
+
+async def batch_shares(batch_id: str) -> List[Dict[str, Any]]:
+    async with database.get_db_cursor() as cur:
+        await cur.execute(
+            "SELECT s.email, m.name, s.role, s.shared_by, s.shared_at FROM batch_shares s "
+            "JOIN team_members m ON m.email = s.email WHERE s.batch_id = %s AND NOT m.is_admin "
+            "ORDER BY s.shared_at, s.email",
+            (batch_id,),
+        )
+        return await cur.fetchall()
+
+
+async def share_batch(batch_id: str, email: str, role: str, by: str) -> None:
+    async with database.get_db_cursor() as cur:
+        await cur.execute("SELECT is_admin FROM team_members WHERE email = %s", (email,))
+        member = await cur.fetchone()
+        if not member:
+            raise TeamError("Add this person to the hiring team first.")
+        if member["is_admin"]:
+            raise TeamError("Admins already have access to every batch.")
+        await cur.execute("SELECT created_by_email FROM batches WHERE id = %s", (batch_id,))
+        batch = await cur.fetchone()
+        if not batch:
+            raise TeamError("This batch no longer exists.")
+        if batch["created_by_email"] == email:
+            raise TeamError("This person already owns the batch.")
+        await cur.execute(
+            "INSERT INTO batch_shares (batch_id, email, role, shared_by) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (batch_id, email) DO UPDATE SET role = EXCLUDED.role, shared_by = EXCLUDED.shared_by, "
+            "shared_at = NOW()",
+            (batch_id, email, role, by),
+        )
+
+
+async def unshare_batch(batch_id: str, email: str) -> bool:
+    async with database.get_db_cursor() as cur:
+        await cur.execute("DELETE FROM batch_shares WHERE batch_id = %s AND email = %s", (batch_id, email))
+        return bool(cur.rowcount)
 
 
 async def team_rows() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -243,7 +320,7 @@ async def set_scope_team(
                 raise TeamError("Add these people to the hiring team first: " + ", ".join(sorted(unknown)))
         await cur.execute("DELETE FROM team_assignments WHERE scope = %s AND scope_id = %s", (scope, scope_id))
         await cur.execute("DELETE FROM team_vacant WHERE scope = %s AND scope_id = %s", (scope, scope_id))
-        for role in (SCREENER, REVIEWER):
+        for role in ROLES:
             for email in sorted(wanted.get(role, ())):
                 await cur.execute(
                     "INSERT INTO team_assignments (id, email, role, scope, scope_id, job_id, assigned_by) "
